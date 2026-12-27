@@ -71,7 +71,7 @@ jobs:
           echo "Publishing release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" LCAdvancedBackground.dylib --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "多任务自动收起 + 卡片式后台切换与清理"
+            gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$TAG" LCAdvancedBackground.dylib --title "$TITLE" --notes "多任务自动收起 + 卡片式后台切换与清理"
+            gh release create "$TAG" LCAdvancedBackground.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md
           fi
