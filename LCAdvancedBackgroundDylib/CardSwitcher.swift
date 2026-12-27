@@ -527,75 +527,52 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                        blue: CGFloat(b) / d, alpha: 1)
     }
 
-    /// Window bar: app icon on the left instead of the
-    /// centered name; three independent glass buttons.
+    /// iPadOS 26-styled window bar: traffic lights cluster on
+    /// the left (compact dots that enlarge into interactive
+    /// buttons when tapped) and centered app title (tapping
+    /// opens the official title menu, including PiP).
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
         let nav = vc.navigationItem
-        let icon = AppIconLoader.icon(appName: entry.name)
+
+        // Already installed on this navigation item; keep its
+        // captured actions and expansion state intact.
+        if nav.leftBarButtonItem?.customView is TrafficLightsView {
+            return
+        }
+
+        let sourceItems = (nav.leftBarButtonItems ?? [])
+            + (nav.rightBarButtonItems ?? [])
+        let controls = TrafficLightsView.resolveControls(from: sourceItems)
+        guard !controls.isEmpty else { return }
+
+        let lights = TrafficLightsView(controls: controls)
+        let leftItem = UIBarButtonItem(customView: lights)
         if #available(iOS 26.0, *) {
-            let items = (nav.leftBarButtonItems ?? [])
-                + (nav.rightBarButtonItems ?? [])
-            let tintOn = UserDefaults.standard.object(
-                forKey: StripKey.tintButtons) as? Bool ?? true
-            let base = tintOn
-                ? (icon.map { tint(for: $0) } ?? .label)
-                : .black
-            let color = base.resolvedColor(
-                with: (controller as? UIViewController)?.traitCollection ?? .current)
-            for item in items {
-                guard let action = item.action else { continue }
-                var config = UIButton.Configuration.glass()
-                config.image = item.image?
-                    .withTintColor(color,
-                                   renderingMode: .alwaysOriginal)
-                config.contentInsets = .zero
-                config.cornerStyle = .capsule
-                let button = UIButton(configuration: config)
-                button.widthAnchor.constraint(
-                    equalToConstant: 34).isActive = true
-                button.heightAnchor.constraint(
-                    equalToConstant: 34).isActive = true
-                button.addAction(UIAction {
-                    [weak target = item.target] _ in
-                    guard let target else { return }
-                    UIApplication.shared.sendAction(
-                        action, to: target, from: nil, for: nil)
-                }, for: .touchUpInside)
-                item.hidesSharedBackground = true
-                item.customView = button
-            }
+            leftItem.hidesSharedBackground = true
         }
-        // Bottom-bar mode puts buttons on the left; only add
-        // the icon when buttons are on the right (top bar).
-        if nav.rightBarButtonItems != nil, let icon {
-            // Icon doubles as the official title-menu entry
-            // (PiP lives there); clearing the title without
-            // this would leave the menu unreachable. Bottom-bar
-            // mode has no icon and keeps title + menu as-is.
-            let button = UIButton(type: .custom)
-            button.setBackgroundImage(icon, for: .normal)
-            button.layer.cornerRadius = 7
-            button.clipsToBounds = true
-            button.widthAnchor.constraint(
-                equalToConstant: 28).isActive = true
-            button.heightAnchor.constraint(
-                equalToConstant: 28).isActive = true
-            button.showsMenuAsPrimaryAction = true
-            button.menu = UIMenu(children: [
-                UIDeferredMenuElement.uncached { [weak nav] done in
-                    done(nav?.titleMenuProvider?([])?.children ?? [])
-                }
-            ])
-            let item = UIBarButtonItem(customView: button)
-            if #available(iOS 26.0, *) {
-                item.hidesSharedBackground = true
+        nav.leftBarButtonItems = [leftItem]
+        nav.rightBarButtonItems = nil
+
+        // Centered app title that preserves the official title
+        // menu (e.g. Picture in Picture).
+        let titleButton = UIButton(type: .system)
+        titleButton.setTitle(entry.name, for: .normal)
+        titleButton.setTitleColor(.label, for: .normal)
+        titleButton.titleLabel?.font = .systemFont(
+            ofSize: 15, weight: .semibold)
+        titleButton.titleLabel?.lineBreakMode = .byTruncatingTail
+        titleButton.showsMenuAsPrimaryAction = true
+        titleButton.menu = UIMenu(children: [
+            UIDeferredMenuElement.uncached { [weak nav] done in
+                done(nav?.titleMenuProvider?([])?.children ?? [])
             }
-            nav.leftBarButtonItem = item
-            vc.title = nil
-            nav.title = nil
-        }
+        ])
+        titleButton.sizeToFit()
+        nav.titleView = titleButton
+        vc.title = entry.name
+        nav.title = entry.name
     }
 
 
@@ -950,5 +927,273 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         let velocity = pan.velocity(in: superview)
         // Vertical drags belong to the card; horizontal to scrolling.
         return abs(velocity.y) > abs(velocity.x)
+    }
+}
+
+// MARK: - iPadOS 26 Traffic Lights
+
+/// Compact left-aligned red/yellow/green window control dots
+/// that enlarge into interactive labeled buttons when tapped,
+/// matching the iPadOS 26 window title bar interaction.
+final class TrafficLightsView: UIView {
+    struct Control {
+        let color: UIColor
+        let symbolName: String
+        let accessibilityLabel: String
+        weak var target: AnyObject?
+        let action: Selector
+    }
+
+    private let capsule: UIVisualEffectView
+    private let stack = UIStackView()
+    private var buttons: [UIButton] = []
+    private var buttonSizeConstraints: [NSLayoutConstraint] = []
+    private var widthConstraint: NSLayoutConstraint!
+    private var heightConstraint: NSLayoutConstraint!
+    private var collapseTimer: Timer?
+    private(set) var isExpanded = false
+
+    private static let compactDotSize: CGFloat = 12
+    private static let compactSpacing: CGFloat = 7
+    private static let compactPadX: CGFloat = 8
+    private static let compactHeight: CGFloat = 26
+
+    private static let expandedDotSize: CGFloat = 28
+    private static let expandedSpacing: CGFloat = 8
+    private static let expandedPadX: CGFloat = 7
+    private static let expandedHeight: CGFloat = 40
+
+    private static let redColor = UIColor(
+        red: 1.0, green: 0.373, blue: 0.341, alpha: 1.0)
+    private static let yellowColor = UIColor(
+        red: 0.996, green: 0.737, blue: 0.180, alpha: 1.0)
+    private static let greenColor = UIColor(
+        red: 0.157, green: 0.784, blue: 0.251, alpha: 1.0)
+
+    static func resolveControls(
+        from items: [UIBarButtonItem]
+    ) -> [Control] {
+        let valid = items.compactMap { item -> (UIBarButtonItem, Selector)? in
+            guard let action = item.action else { return nil }
+            return (item, action)
+        }
+        guard !valid.isEmpty else { return [] }
+
+        var closeItem: (UIBarButtonItem, Selector)?
+        var minimizeItem: (UIBarButtonItem, Selector)?
+        var maximizeItem: (UIBarButtonItem, Selector)?
+        var unmatched: [(UIBarButtonItem, Selector)] = []
+
+        for pair in valid {
+            let name = NSStringFromSelector(pair.1).lowercased()
+            if name.contains("close"), closeItem == nil {
+                closeItem = pair
+            } else if name.contains("minim"), minimizeItem == nil {
+                minimizeItem = pair
+            } else if (name.contains("maxim")
+                       || name.contains("zoom")
+                       || name.contains("expand")
+                       || name.contains("full")),
+                      maximizeItem == nil {
+                maximizeItem = pair
+            } else {
+                unmatched.append(pair)
+            }
+        }
+
+        // Fill any unmatched slots in canonical close/min/max order.
+        if closeItem == nil, !unmatched.isEmpty {
+            closeItem = unmatched.removeFirst()
+        }
+        if minimizeItem == nil, !unmatched.isEmpty {
+            minimizeItem = unmatched.removeFirst()
+        }
+        if maximizeItem == nil, !unmatched.isEmpty {
+            maximizeItem = unmatched.removeFirst()
+        }
+
+        var result: [Control] = []
+        if let close = closeItem {
+            result.append(Control(
+                color: redColor,
+                symbolName: "xmark",
+                accessibilityLabel: "Close",
+                target: close.0.target,
+                action: close.1))
+        }
+        if let minimize = minimizeItem {
+            result.append(Control(
+                color: yellowColor,
+                symbolName: "minus",
+                accessibilityLabel: "Minimize",
+                target: minimize.0.target,
+                action: minimize.1))
+        }
+        if let maximize = maximizeItem {
+            result.append(Control(
+                color: greenColor,
+                symbolName: "arrow.up.left.and.arrow.down.right",
+                accessibilityLabel: "Maximize",
+                target: maximize.0.target,
+                action: maximize.1))
+        }
+        return result
+    }
+
+    init(controls: [Control]) {
+        capsule = FloatingOrb.makeGlass(
+            radius: Self.compactHeight / 2)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let count = CGFloat(max(controls.count, 1))
+        let compactWidth = count * Self.compactDotSize
+            + max(count - 1, 0) * Self.compactSpacing
+            + Self.compactPadX * 2
+        widthConstraint = widthAnchor.constraint(
+            equalToConstant: compactWidth)
+        heightConstraint = heightAnchor.constraint(
+            equalToConstant: Self.compactHeight)
+        NSLayoutConstraint.activate([
+            widthConstraint, heightConstraint
+        ])
+
+        capsule.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(capsule)
+        NSLayoutConstraint.activate([
+            capsule.leadingAnchor.constraint(equalTo: leadingAnchor),
+            capsule.trailingAnchor.constraint(equalTo: trailingAnchor),
+            capsule.topAnchor.constraint(equalTo: topAnchor),
+            capsule.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.distribution = .equalSpacing
+        stack.spacing = Self.compactSpacing
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        capsule.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(
+                equalTo: capsule.contentView.centerXAnchor),
+            stack.centerYAnchor.constraint(
+                equalTo: capsule.contentView.centerYAnchor),
+        ])
+
+        for control in controls {
+            let button = UIButton(type: .custom)
+            button.backgroundColor = control.color
+            button.layer.cornerRadius = Self.compactDotSize / 2
+            button.clipsToBounds = true
+            button.accessibilityLabel = control.accessibilityLabel
+            button.translatesAutoresizingMaskIntoConstraints = false
+
+            let symbolConfig = UIImage.SymbolConfiguration(
+                pointSize: 11, weight: .bold)
+            let symbolImage = UIImage(
+                systemName: control.symbolName,
+                withConfiguration: symbolConfig)
+            button.setImage(symbolImage, for: .normal)
+            button.tintColor = UIColor.black.withAlphaComponent(0.65)
+            button.imageView?.alpha = 0
+
+            let w = button.widthAnchor.constraint(
+                equalToConstant: Self.compactDotSize)
+            let h = button.heightAnchor.constraint(
+                equalToConstant: Self.compactDotSize)
+            buttonSizeConstraints.append(w)
+            buttonSizeConstraints.append(h)
+            NSLayoutConstraint.activate([w, h])
+
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                if !self.isExpanded {
+                    self.setExpanded(true)
+                    return
+                }
+                UIImpactFeedbackGenerator(style: .light)
+                    .impactOccurred()
+                self.setExpanded(false)
+                if let target = control.target {
+                    UIApplication.shared.sendAction(
+                        control.action, to: target,
+                        from: nil, for: nil)
+                }
+            }, for: .touchUpInside)
+
+            buttons.append(button)
+            stack.addArrangedSubview(button)
+        }
+
+        let tap = UITapGestureRecognizer(
+            target: self, action: #selector(capsuleTapped))
+        capsule.contentView.addGestureRecognizer(tap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func capsuleTapped() {
+        setExpanded(!isExpanded)
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        guard isExpanded != expanded else { return }
+        isExpanded = expanded
+        collapseTimer?.invalidate()
+        collapseTimer = nil
+
+        if expanded {
+            UIImpactFeedbackGenerator(style: .light)
+                .impactOccurred()
+            collapseTimer = Timer.scheduledTimer(
+                withTimeInterval: 3.5, repeats: false
+            ) { [weak self] _ in
+                self?.setExpanded(false)
+            }
+        }
+
+        let count = CGFloat(max(buttons.count, 1))
+        let dotSize = expanded
+            ? Self.expandedDotSize : Self.compactDotSize
+        let spacing = expanded
+            ? Self.expandedSpacing : Self.compactSpacing
+        let padX = expanded
+            ? Self.expandedPadX : Self.compactPadX
+        let targetHeight = expanded
+            ? Self.expandedHeight : Self.compactHeight
+        let targetWidth = count * dotSize
+            + max(count - 1, 0) * spacing + padX * 2
+
+        widthConstraint.constant = targetWidth
+        heightConstraint.constant = targetHeight
+        stack.spacing = spacing
+        for constraint in buttonSizeConstraints {
+            constraint.constant = dotSize
+        }
+
+        UIView.animate(
+            withDuration: 0.3,
+            delay: 0,
+            usingSpringWithDamping: 0.72,
+            initialSpringVelocity: 0.4,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.capsule.layer.cornerRadius = targetHeight / 2
+            if #available(iOS 26.0, *) {
+                self.capsule.cornerConfiguration = .corners(
+                    radius: .fixed(Double(targetHeight / 2)))
+            }
+            for button in self.buttons {
+                button.layer.cornerRadius = dotSize / 2
+                button.imageView?.alpha = expanded ? 1 : 0
+            }
+            self.layoutIfNeeded()
+            self.superview?.layoutIfNeeded()
+        }
+    }
+
+    deinit {
+        collapseTimer?.invalidate()
     }
 }
