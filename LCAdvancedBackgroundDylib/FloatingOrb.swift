@@ -7,7 +7,6 @@ enum StripKey {
     static let alpha = "LCAB.stripAlpha"
     static let radius = "LCAB.stripRadius"
     static let tintButtons = "LCAB.tintButtons"
-    static let swipeUp = "LCAB.swipeUp"
 }
 
 // MARK: - Edge strip entry (our own control, not the dock's)
@@ -73,8 +72,6 @@ final class FloatingOrb: NSObject {
                 .compactMap({ $0 as? UIWindowScene }).first
         else {
             window?.isHidden = true
-            SwipeUpZone.shared.update(visible: false,
-                                      manager: manager)
             return
         }
         if window == nil {
@@ -90,7 +87,6 @@ final class FloatingOrb: NSObject {
         // Covers opening a full-screen app from the LC home
         // page, links, etc. (at most ~0.3s covered).
         CardSwitcher.raiseFloatingWindows()
-        SwipeUpZone.shared.update(visible: true, manager: manager)
     }
 
     private func buildWindow(scene: UIWindowScene) {
@@ -316,32 +312,6 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
-        stack.setCustomSpacing(10, after: presetRow)
-        let swipeLabel = UILabel()
-        swipeLabel.text = L10n.swipeUp
-        swipeLabel.font = .systemFont(ofSize: 14)
-        let swipeSwitch = UISwitch()
-        swipeSwitch.isOn = defaults.bool(forKey: StripKey.swipeUp)
-        swipeSwitch.addAction(UIAction { [weak self] _ in
-            self?.defaults.set(swipeSwitch.isOn,
-                               forKey: StripKey.swipeUp)
-            SwipeUpZone.shared.refreshDeferral()
-        }, for: .valueChanged)
-        let swipeRow = UIStackView(
-            arrangedSubviews: [swipeLabel, UIView(), swipeSwitch])
-        swipeRow.axis = .horizontal
-        swipeRow.alignment = .center
-        stack.addArrangedSubview(swipeRow)
-        let diag = UILabel()
-        diag.font = .monospacedSystemFont(ofSize: 11,
-                                          weight: .regular)
-        diag.numberOfLines = 0
-        diag.text = "deferVC:\(DeferVC.queries) "
-            + "host:\(SwipeUpZone.hostQueries)\n"
-            + "root:\(SwipeUpZone.shared.hookedRootName)"
-        stack.addArrangedSubview(diag)
-
-
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         let fit = stack.systemLayoutSizeFitting(
@@ -432,136 +402,5 @@ final class FloatingOrb: NSObject {
             }
         }
         return nil
-    }
-}
-
-// MARK: - Swipe-up zone (experimental, off by default)
-
-/// Transparent strip at the bottom edge; swipe up opens the
-/// card switcher. Blocks the bottom 24pt of the guest, so it
-/// stays opt-in. System-gesture deferral is hooked per class
-/// once, gated to the recorded root instance.
-private final class DeferVC: UIViewController {
-    static var queries = 0
-    override var preferredScreenEdgesDeferringSystemGestures:
-        UIRectEdge {
-        Self.queries += 1
-        return SwipeUpZone.enabled ? .bottom : []
-    }
-}
-
-final class SwipeUpZone: NSObject {
-    static let shared = SwipeUpZone()
-    static var enabled: Bool {
-        UserDefaults.standard.bool(forKey: StripKey.swipeUp)
-    }
-    private var window: UIWindow?
-    private weak var manager: NSObject?
-    private weak var hookedRoot: UIViewController?
-    private var hookedClasses = Set<ObjectIdentifier>()
-    static var hostQueries = 0
-    var hookedRootName: String {
-        hookedRoot.map { String(describing: type(of: $0)) } ?? "-"
-    }
-
-    func update(visible: Bool, manager: NSObject) {
-        self.manager = manager
-        guard visible, Self.enabled,
-              let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene }).first
-        else { window?.isHidden = true; return }
-        if window == nil {
-            let w = UIWindow(windowScene: scene)
-            w.windowLevel = .alert
-            w.backgroundColor = .clear
-            let vc = DeferVC()
-            vc.view.backgroundColor = .clear
-            vc.view.addGestureRecognizer(UIPanGestureRecognizer(
-                target: self, action: #selector(panned(_:))))
-            w.rootViewController = vc
-            window = w
-        }
-        (window?.rootViewController as? DeferVC)?
-            .setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-        let b = scene.coordinateSpace.bounds
-        window?.frame = CGRect(x: b.width * 0.2,
-                               y: b.height - 24,
-                               width: b.width * 0.6, height: 24)
-        window?.isHidden = false
-        deferSystemGesture(scene)
-    }
-
-    @objc private func panned(_ g: UIPanGestureRecognizer) {
-        guard g.state == .ended,
-              g.translation(in: g.view).y < -40,
-              let manager else { return }
-        CardSwitcher.shared.show(manager: manager)
-    }
-
-    private func deferSystemGesture(_ scene: UIWindowScene) {
-        guard let root = scene.windows.first?.rootViewController,
-              root !== hookedRoot else { return }
-        hookedRoot = root
-        let cls: AnyClass = type(of: root)
-        if hookedClasses.insert(ObjectIdentifier(cls)).inserted {
-            let sel = #selector(
-                getter: UIViewController
-                    .preferredScreenEdgesDeferringSystemGestures)
-            if let m = class_getInstanceMethod(cls, sel) {
-                typealias Fn = @convention(c)
-                    (AnyObject, Selector) -> UInt
-                let original = unsafeBitCast(
-                    method_getImplementation(m), to: Fn.self)
-                let block: @convention(block) (AnyObject) -> UInt = {
-                    me in
-                    SwipeUpZone.hostQueries += 1
-                    let value = original(me, sel)
-                    let on = me === SwipeUpZone.shared.hookedRoot
-                        && SwipeUpZone.enabled
-                    let result = on
-                        ? value | UIRectEdge.bottom.rawValue : value
-                    // Experiment diagnostics: no log = system
-                    // never asked this controller.
-                    NSLog("[LCAB] deferEdges me=%@ on=%d -> %lu",
-                          String(describing: type(of: me)),
-                          on ? 1 : 0, result)
-                    return result
-                }
-                class_replaceMethod(
-                    cls, sel, imp_implementationWithBlock(block),
-                    method_getTypeEncoding(m))
-            }
-            // If the root delegates the decision to a child,
-            // the hook above never gets asked. Stop delegation
-            // for our root instance only.
-            let childSel = #selector(
-                getter: UIViewController
-                    .childForScreenEdgesDeferringSystemGestures)
-            if let m = class_getInstanceMethod(cls, childSel) {
-                typealias ChildFn = @convention(c)
-                    (AnyObject, Selector) -> AnyObject?
-                let originalChild = unsafeBitCast(
-                    method_getImplementation(m), to: ChildFn.self)
-                let childBlock: @convention(block)
-                    (AnyObject) -> AnyObject? = { me in
-                    if me === SwipeUpZone.shared.hookedRoot
-                        && SwipeUpZone.enabled {
-                        NSLog("[LCAB] childForDeferEdges -> nil")
-                        return nil
-                    }
-                    return originalChild(me, childSel)
-                }
-                class_replaceMethod(
-                    cls, childSel,
-                    imp_implementationWithBlock(childBlock),
-                    method_getTypeEncoding(m))
-            }
-        }
-        root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-    }
-
-    func refreshDeferral() {
-        hookedRoot?
-            .setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
     }
 }
