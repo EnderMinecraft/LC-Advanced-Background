@@ -38,6 +38,9 @@ enum L10n {
     static var tintButtons: String {
         isChinese ? "按钮取色" : "Icon Tint"
     }
+    static var swipeUp: String {
+        isChinese ? "上滑呼出（实验）" : "Swipe Up (Experimental)"
+    }
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
