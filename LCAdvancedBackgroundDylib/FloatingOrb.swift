@@ -84,6 +84,9 @@ final class FloatingOrb: NSObject {
             positionWindow(in: scene)
         }
         window?.isHidden = false
+        // Covers opening a full-screen app from the LC home
+        // page, links, etc. (at most ~0.3s covered).
+        CardSwitcher.raiseFloatingWindows()
     }
 
     private func buildWindow(scene: UIWindowScene) {

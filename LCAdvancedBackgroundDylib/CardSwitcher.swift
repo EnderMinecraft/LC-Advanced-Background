@@ -99,9 +99,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 .firstIndex(of: view) ?? -1
         }
         if let front = RunningApps.shared.liveEntries()
+            .filter({ e in
+                e.view.map { !$0.isHidden && Self.isMaximized($0) }
+                    ?? false
+            })
             .max(by: { zOrder($0) < zOrder($1) }),
-           zOrder(front) >= 0,
-           front.view.map(Self.isMaximized) ?? false {
+           zOrder(front) >= 0 {
             // Windowed captures are cropped to the window
             // aspect and would spoil the card; keep the last
             // full-screen thumbnail instead.
@@ -530,8 +533,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
         let nav = vc.navigationItem
-        vc.title = nil
-        nav.title = nil
         let icon = AppIconLoader.icon(appName: entry.name)
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
@@ -569,18 +570,77 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // Bottom-bar mode puts buttons on the left; only add
         // the icon when buttons are on the right (top bar).
         if nav.rightBarButtonItems != nil, let icon {
-            let view = UIImageView(image: icon)
-            view.layer.cornerRadius = 7
-            view.clipsToBounds = true
-            view.widthAnchor.constraint(
+            // Icon doubles as the official title-menu entry
+            // (PiP lives there); clearing the title without
+            // this would leave the menu unreachable. Bottom-bar
+            // mode has no icon and keeps title + menu as-is.
+            let button = UIButton(type: .custom)
+            button.setBackgroundImage(icon, for: .normal)
+            button.layer.cornerRadius = 7
+            button.clipsToBounds = true
+            button.widthAnchor.constraint(
                 equalToConstant: 28).isActive = true
-            view.heightAnchor.constraint(
+            button.heightAnchor.constraint(
                 equalToConstant: 28).isActive = true
-            let item = UIBarButtonItem(customView: view)
+            button.showsMenuAsPrimaryAction = true
+            button.menu = UIMenu(children: [
+                UIDeferredMenuElement.uncached { [weak nav] done in
+                    done(nav?.titleMenuProvider?([])?.children ?? [])
+                }
+            ])
+            let item = UIBarButtonItem(customView: button)
             if #available(iOS 26.0, *) {
                 item.hidesSharedBackground = true
             }
             nav.leftBarButtonItem = item
+            vc.title = nil
+            nav.title = nil
+        }
+    }
+
+
+    /// Windowed apps float above full-screen ones until the
+    /// user minimizes them manually (upstream minimize/PiP set
+    /// view.isHidden). Keep the actual z-order, not the
+    /// recency list: tapping a window raises it without
+    /// updating that list.
+    static func raiseFloatingWindows() {
+        let views = RunningApps.shared.liveEntries()
+            .compactMap { $0.view }
+        guard let host = views.first?.superview else { return }
+        func visible(_ v: UIView) -> Bool {
+            views.contains(v) && !v.isHidden && v.alpha > 0.1
+        }
+        let floating = host.subviews.filter {
+            visible($0) && !isMaximized($0)
+        }
+        guard let lowest = floating.first,
+              let i = host.subviews.firstIndex(of: lowest),
+              host.subviews.dropFirst(i + 1)
+                .contains(where: { visible($0) && isMaximized($0) })
+        else { return }
+        floating.forEach { host.bringSubviewToFront($0) }
+    }
+
+    /// Switching back to a PiP app: stop PiP first, otherwise
+    /// unhiding can leave a blank/stuck window.
+    private static func stopPiPIfNeeded(_ view: UIView) {
+        let delegate = NSSelectorFromString("_viewDelegate")
+        let check = NSSelectorFromString("isPiPWithDecoratedVC:")
+        let stop = NSSelectorFromString("stopPiP")
+        guard view.responds(to: delegate),
+              let vc = view.perform(delegate)?
+                .takeUnretainedValue() as? NSObject,
+              let cls = NSClassFromString("PiPManager") as AnyObject?,
+              cls.responds(to: NSSelectorFromString("shared")),
+              let pip = cls.perform(NSSelectorFromString("shared"))?
+                .takeUnretainedValue() as? NSObject,
+              pip.responds(to: check), pip.responds(to: stop)
+        else { return }
+        typealias Fn = @convention(c) (AnyObject, Selector, AnyObject) -> Bool
+        let isPiP = unsafeBitCast(pip.method(for: check), to: Fn.self)
+        if isPiP(pip, check, vc) {
+            _ = pip.perform(stop)
         }
     }
 
@@ -592,10 +652,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         RunningApps.shared.promote(uuid: entry.uuid)
         view.layer.removeAllAnimations()
+        Self.stopPiPIfNeeded(view)
         view.isHidden = false
         view.alpha = 1
         view.transform = .identity
         view.superview?.bringSubviewToFront(view)
+        Self.raiseFloatingWindows()
         if let manager {
             EdgeDockAutoCollapse.collapse(manager)
         }
