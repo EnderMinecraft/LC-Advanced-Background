@@ -402,6 +402,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         switchTo(entry)
         guard wasMax else {
             _ = controller.perform(maximize)
+            Self.applyWindowBorder(view, rounded: false)
             Self.styleWindowBar(controller, entry: entry)
             return
         }
@@ -428,8 +429,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// it on the strip's refresh tick. Also styles windows
     /// opened without default-maximize.
     static func syncWindowBar(_ entry: RunningAppEntry) {
-        guard let view = entry.view, !view.isHidden,
-              !isMaximized(view),
+        guard let view = entry.view, !view.isHidden else { return }
+        let maximized = isMaximized(view)
+        applyWindowBorder(view, rounded: !maximized)
+        guard !maximized,
               let controller = controller(of: view),
               let bar = controller.value(forKey: "navigationBar")
                   as? UINavigationBar
@@ -531,9 +534,30 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// the left (compact dots that enlarge into interactive
     /// buttons when tapped) and centered app title (tapping
     /// opens the official title menu, including PiP).
+    /// iPadOS 26-style continuous rounded border on floating
+    /// (non-maximized) windows; cleared when full-screen.
+    static func applyWindowBorder(_ view: UIView, rounded: Bool) {
+        let radius: CGFloat = rounded ? 26 : 0
+        let borderWidth: CGFloat = rounded ? 0.75 : 0
+        if view.layer.cornerRadius != radius
+            || view.layer.borderWidth != borderWidth
+            || view.clipsToBounds != rounded {
+            view.layer.cornerRadius = radius
+            view.layer.cornerCurve = .continuous
+            view.clipsToBounds = rounded
+            view.layer.borderWidth = borderWidth
+            view.layer.borderColor = rounded
+                ? UIColor.white.withAlphaComponent(0.28).cgColor
+                : nil
+        }
+    }
+
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
+        if let view = entry.view {
+            applyWindowBorder(view, rounded: !isMaximized(view))
+        }
         let nav = vc.navigationItem
 
         // Already installed on this navigation item; keep its
@@ -935,7 +959,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
 /// Compact left-aligned red/yellow/green window control dots
 /// that enlarge into interactive labeled buttons when tapped,
 /// matching the iPadOS 26 window title bar interaction.
-final class TrafficLightsView: UIView {
+final class TrafficLightsView: UIView, UIGestureRecognizerDelegate {
     struct Control {
         let color: UIColor
         let symbolName: String
@@ -951,6 +975,8 @@ final class TrafficLightsView: UIView {
     private var widthConstraint: NSLayoutConstraint!
     private var heightConstraint: NSLayoutConstraint!
     private var collapseTimer: Timer?
+    private weak var outsideTapWindow: UIWindow?
+    private var outsideTapRecognizer: UITapGestureRecognizer?
     private(set) var isExpanded = false
 
     private static let compactDotSize: CGFloat = 12
@@ -1137,6 +1163,55 @@ final class TrafficLightsView: UIView {
         setExpanded(!isExpanded)
     }
 
+    private func installOutsideTapRecognizer() {
+        removeOutsideTapRecognizer()
+        guard let win = window else { return }
+        let rec = UITapGestureRecognizer(
+            target: self, action: #selector(handleOutsideTap))
+        rec.cancelsTouchesInView = false
+        rec.delaysTouchesBegan = false
+        rec.delaysTouchesEnded = false
+        rec.delegate = self
+        win.addGestureRecognizer(rec)
+        outsideTapWindow = win
+        outsideTapRecognizer = rec
+    }
+
+    private func removeOutsideTapRecognizer() {
+        if let rec = outsideTapRecognizer {
+            outsideTapWindow?.removeGestureRecognizer(rec)
+        }
+        outsideTapRecognizer = nil
+        outsideTapWindow = nil
+    }
+
+    @objc private func handleOutsideTap() {
+        if isExpanded {
+            setExpanded(false)
+        }
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    ) -> Bool {
+        guard gestureRecognizer === outsideTapRecognizer else {
+            return true
+        }
+        let point = touch.location(in: self)
+        if bounds.contains(point) {
+            return false
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer === outsideTapRecognizer
+    }
+
     private func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
         isExpanded = expanded
@@ -1146,11 +1221,14 @@ final class TrafficLightsView: UIView {
         if expanded {
             UIImpactFeedbackGenerator(style: .light)
                 .impactOccurred()
+            installOutsideTapRecognizer()
             collapseTimer = Timer.scheduledTimer(
                 withTimeInterval: 3.5, repeats: false
             ) { [weak self] _ in
                 self?.setExpanded(false)
             }
+        } else {
+            removeOutsideTapRecognizer()
         }
 
         let count = CGFloat(max(buttons.count, 1))
@@ -1195,5 +1273,6 @@ final class TrafficLightsView: UIView {
 
     deinit {
         collapseTimer?.invalidate()
+        removeOutsideTapRecognizer()
     }
 }
