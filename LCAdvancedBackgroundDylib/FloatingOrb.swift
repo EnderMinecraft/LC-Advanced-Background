@@ -332,6 +332,14 @@ final class FloatingOrb: NSObject {
         swipeRow.axis = .horizontal
         swipeRow.alignment = .center
         stack.addArrangedSubview(swipeRow)
+        let diag = UILabel()
+        diag.font = .monospacedSystemFont(ofSize: 11,
+                                          weight: .regular)
+        diag.numberOfLines = 0
+        diag.text = "deferVC:\(DeferVC.queries) "
+            + "host:\(SwipeUpZone.hostQueries)\n"
+            + "root:\(SwipeUpZone.shared.hookedRootName)"
+        stack.addArrangedSubview(diag)
 
 
         let card = Self.makeGlass(radius: 24)
@@ -433,6 +441,15 @@ final class FloatingOrb: NSObject {
 /// card switcher. Blocks the bottom 24pt of the guest, so it
 /// stays opt-in. System-gesture deferral is hooked per class
 /// once, gated to the recorded root instance.
+private final class DeferVC: UIViewController {
+    static var queries = 0
+    override var preferredScreenEdgesDeferringSystemGestures:
+        UIRectEdge {
+        Self.queries += 1
+        return SwipeUpZone.enabled ? .bottom : []
+    }
+}
+
 final class SwipeUpZone: NSObject {
     static let shared = SwipeUpZone()
     static var enabled: Bool {
@@ -442,6 +459,10 @@ final class SwipeUpZone: NSObject {
     private weak var manager: NSObject?
     private weak var hookedRoot: UIViewController?
     private var hookedClasses = Set<ObjectIdentifier>()
+    static var hostQueries = 0
+    var hookedRootName: String {
+        hookedRoot.map { String(describing: type(of: $0)) } ?? "-"
+    }
 
     func update(visible: Bool, manager: NSObject) {
         self.manager = manager
@@ -453,13 +474,15 @@ final class SwipeUpZone: NSObject {
             let w = UIWindow(windowScene: scene)
             w.windowLevel = .alert
             w.backgroundColor = .clear
-            let vc = UIViewController()
+            let vc = DeferVC()
             vc.view.backgroundColor = .clear
             vc.view.addGestureRecognizer(UIPanGestureRecognizer(
                 target: self, action: #selector(panned(_:))))
             w.rootViewController = vc
             window = w
         }
+        (window?.rootViewController as? DeferVC)?
+            .setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         let b = scene.coordinateSpace.bounds
         window?.frame = CGRect(x: b.width * 0.2,
                                y: b.height - 24,
@@ -491,6 +514,7 @@ final class SwipeUpZone: NSObject {
                     method_getImplementation(m), to: Fn.self)
                 let block: @convention(block) (AnyObject) -> UInt = {
                     me in
+                    SwipeUpZone.hostQueries += 1
                     let value = original(me, sel)
                     let on = me === SwipeUpZone.shared.hookedRoot
                         && SwipeUpZone.enabled
