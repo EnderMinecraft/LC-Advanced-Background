@@ -129,6 +129,7 @@ final class EdgeDockAutoCollapse: NSObject {
             waitForUI()
             return
         }
+        guard Self.isCompatible() else { return }
         started = true
         guard let manager = Self.dockManager() else { return }
         self.manager = manager
@@ -217,6 +218,43 @@ final class EdgeDockAutoCollapse: NSObject {
         if rename(tmp, dst) != 0 {
             try? fm.removeItem(atPath: tmp)
         }
+    }
+
+
+    /// The plugin drives upstream internals by name; a missing
+    /// key would crash via KVC. Check first and stay inert on
+    /// incompatible LiveContainer versions.
+    private static func isCompatible() -> Bool {
+        let mgr = ["MultitaskDockManager",
+                   "LiveContainerSwiftUI.MultitaskDockManager"]
+            .lazy.compactMap { NSClassFromString($0) }.first
+        guard let mgr,
+              mgr.responds(to: NSSelectorFromString("shared"))
+        else {
+            NSLog("[LCAB] incompatible: no MultitaskDockManager")
+            return false
+        }
+        var missing = ["isCollapsed", "addRunningApp:appUUID:view:",
+                       "removeRunningApp:"]
+            .filter { !mgr.instancesRespond(
+                to: NSSelectorFromString($0)) }
+        if let cls = NSClassFromString(
+            "DecoratedAppSceneViewController") {
+            missing += ["appSceneVC", "navigationBar", "isMaximized",
+                        "originalFrame", "dataUUID",
+                        "isAppTerminationRequested", "maximizeWindow",
+                        "closeWindow", "updateVerticalConstraints",
+                        "appSceneVCAppDidExit:"]
+                .filter { !cls.instancesRespond(
+                    to: NSSelectorFromString($0)) }
+        } else {
+            missing.append("DecoratedAppSceneViewController")
+        }
+        if !missing.isEmpty {
+            NSLog("[LCAB] incompatible: %@",
+                  missing.joined(separator: ", "))
+        }
+        return missing.isEmpty
     }
 
     private static func dockManager() -> NSObject? {
