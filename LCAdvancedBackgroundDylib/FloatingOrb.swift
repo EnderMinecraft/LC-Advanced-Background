@@ -507,6 +507,31 @@ final class SwipeUpZone: NSObject {
                     cls, sel, imp_implementationWithBlock(block),
                     method_getTypeEncoding(m))
             }
+            // If the root delegates the decision to a child,
+            // the hook above never gets asked. Stop delegation
+            // for our root instance only.
+            let childSel = #selector(
+                getter: UIViewController
+                    .childForScreenEdgesDeferringSystemGestures)
+            if let m = class_getInstanceMethod(cls, childSel) {
+                typealias ChildFn = @convention(c)
+                    (AnyObject, Selector) -> AnyObject?
+                let originalChild = unsafeBitCast(
+                    method_getImplementation(m), to: ChildFn.self)
+                let childBlock: @convention(block)
+                    (AnyObject) -> AnyObject? = { me in
+                    if me === SwipeUpZone.shared.hookedRoot
+                        && SwipeUpZone.enabled {
+                        NSLog("[LCAB] childForDeferEdges -> nil")
+                        return nil
+                    }
+                    return originalChild(me, childSel)
+                }
+                class_replaceMethod(
+                    cls, childSel,
+                    imp_implementationWithBlock(childBlock),
+                    method_getTypeEncoding(m))
+            }
         }
         root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
     }
