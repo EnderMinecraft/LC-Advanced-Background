@@ -122,6 +122,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         UIView.animate(withDuration: 0.25) {
             viewController.view.alpha = 1
         }
+        if !UIAccessibility.isReduceMotionEnabled,
+           let scrollView {
+            viewController.view.layoutIfNeeded()
+            scrollView.transform = CGAffineTransform(
+                scaleX: 1.1, y: 1.1)
+            UIView.animate(
+                withDuration: 0.42, delay: 0,
+                usingSpringWithDamping: 0.86,
+                initialSpringVelocity: 0,
+                options: .allowUserInteraction) {
+                scrollView.transform = .identity
+            }
+        }
     }
 
     func dismiss(animated: Bool = true) {
@@ -916,7 +929,10 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         case .began:
             panBaseScale = transform.a
         case .changed:
-            let dy = min(translation.y, 40)
+            // Pull-down gets rubber-band resistance instead
+            // of a hard 40pt stop.
+            let dy = translation.y < 0 ? translation.y
+                : 40 * (1 - 1 / (translation.y / 80 + 1))
             transform = CGAffineTransform(
                 a: panBaseScale, b: 0, c: 0, d: panBaseScale,
                 tx: 0, ty: dy)
@@ -926,10 +942,16 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             if translation.y < -110 || velocity < -700 {
                 animateOutAndClose()
             } else {
+                // Spring back carrying the release velocity
+                // (signed, normalized by remaining distance).
+                let distance = -transform.ty
+                let initial = abs(distance) > 1
+                    ? max(-10, min(velocity / distance, 10)) : 0
                 UIView.animate(
                     withDuration: 0.3, delay: 0,
                     usingSpringWithDamping: 0.85,
-                    initialSpringVelocity: 0) {
+                    initialSpringVelocity: initial,
+                    options: .allowUserInteraction) {
                     self.transform = CGAffineTransform(
                         scaleX: self.panBaseScale,
                         y: self.panBaseScale)
