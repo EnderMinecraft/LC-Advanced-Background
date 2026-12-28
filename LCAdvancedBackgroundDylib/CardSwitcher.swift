@@ -260,7 +260,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             card.onHold = { [weak self] in
                 self?.toggleWindowMode(entry)
             }
-            card.onTap = { [weak self] in self?.switchTo(entry, hero: true) }
+            card.onTap = { [weak self] in self?.switchTo(entry) }
             card.onClose = { [weak self] in self?.close(entry) }
             card.onPanEnded = { [weak self] in
                 self?.updateScrollEffects()
@@ -464,13 +464,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   as? UINavigationBar
         else { return }
         if bar.isHidden || bar.frame.height < 1 {
-            // No animation: the stack view would otherwise
-            // animate the bar height 0 -> 44 (slide-down).
-            UIView.performWithoutAnimation {
-                _ = controller.perform(NSSelectorFromString(
-                    "updateVerticalConstraints"))
-                view.layoutIfNeeded()
-            }
+            _ = controller.perform(NSSelectorFromString(
+                "updateVerticalConstraints"))
             styleWindowBar(controller, entry: entry)
         } else {
             let nav = controller.value(forKey: "navigationItem")
@@ -554,7 +549,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         x: maxF.minX
                             + (maxF.width - original.width)
                                 * CGFloat(i) / 3,
-                        y: min(maxF.minY + 40 + CGFloat(i) * 64,
+                        y: min(maxF.minY + 40 + CGFloat(i) * 50,
                                maxF.maxY - original.height),
                         width: original.width,
                         height: original.height)
@@ -593,9 +588,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     styleWindowBar(controller, entry: entry)
                 }
             }
+            let bar = controller.value(forKey: "navigationBar")
+                as? UIView
+            if !isMaximized(view) { bar?.alpha = 0 }
             UIView.animate(withDuration: 0.18, animations: {
                 view.alpha = 1
+                bar?.alpha = 1
             }, completion: { _ in
+                bar?.alpha = 1
                 if !isMaximized(view), view.window != nil {
                     styleWindowBar(controller, entry: entry)
                 }
@@ -874,8 +874,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
 
-    private func switchTo(_ entry: RunningAppEntry,
-                          hero: Bool = false) {
+    private func switchTo(_ entry: RunningAppEntry) {
         Self.switchCount += 1
         let generation = Self.switchCount
         Self.barRetry[entry.uuid] = nil
@@ -909,7 +908,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // the switcher background fades, instead of a plain
         // cross-fade. Skipped for windowed targets (they do
         // not fill the screen) and Reduce Motion.
-        if hero, isOpen, Self.isMaximized(view),
+        if isOpen, Self.isMaximized(view),
            !UIAccessibility.isReduceMotionEnabled,
            let root = rootViewController?.view,
            let card = cards.first(where: {
