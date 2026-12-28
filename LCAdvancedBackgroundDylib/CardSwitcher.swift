@@ -530,12 +530,45 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                    .cgRectValue {
                 let maxF = window.frame.inset(
                     by: window.safeAreaInsets)
-                UIView.performWithoutAnimation {
-                    view.frame = CGRect(
-                        x: maxF.midX - original.width / 2,
-                        y: maxF.midY - original.height / 2,
+                // Pick the first free slot (center, edges,
+                // corners) so new windows do not stack exactly
+                // on top of existing ones. Manually moved
+                // windows are never relocated.
+                let others = RunningApps.shared.liveEntries()
+                    .compactMap { $0.view }
+                    .filter {
+                        $0 !== view && !$0.isHidden
+                            && !isMaximized($0)
+                    }
+                let slots: [(CGFloat, CGFloat)] = [
+                    (0.5, 0.5), (0.5, 0), (0.5, 1),
+                    (0, 0), (1, 1), (1, 0), (0, 1)]
+                let frames = slots.map { s in
+                    CGRect(
+                        x: maxF.minX
+                            + (maxF.width - original.width) * s.0,
+                        y: maxF.minY
+                            + (maxF.height - original.height) * s.1,
                         width: original.width,
                         height: original.height)
+                }
+                let target = frames.first { f in
+                    !others.contains {
+                        hypot($0.center.x - f.midX,
+                              $0.center.y - f.midY) < 30
+                    }
+                } ?? frames[others.count % frames.count]
+                UIView.performWithoutAnimation {
+                    view.frame = target
+                    controller.setValue(
+                        NSValue(cgRect: CGRect(
+                            x: (target.minX - maxF.minX)
+                                / maxF.width,
+                            y: (target.minY - maxF.minY)
+                                / maxF.height,
+                            width: target.width,
+                            height: target.height)),
+                        forKey: "originalFrame")
                     _ = controller.perform(NSSelectorFromString(
                         "updateVerticalConstraints"))
                     view.layoutIfNeeded()
