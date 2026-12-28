@@ -25,20 +25,21 @@
 
 版本更新内容见 [Releases](https://github.com/HHYWYH/LC-Advanced-Background/releases)。
 
-同作者的另一个插件：[源浏览器 LC Source Browser](https://github.com/HHYWYH/LC-Source-Browser)。
+同作者的另一个插件：[源+ Sources+](https://github.com/HHYWYH/LC-SourcesPlus)。
 
 ## 安装
 
 1. 下载 Release 里的 `LCAdvancedBackground.dylib`；
-2. LiveContainer「模块」页**根目录**导入，点 **Sign** 签名（不签名会报 `code signature invalid`）；
-3. 开启开发者模式「注入到 LiveContainer 自身」，彻底重启 LiveContainer；
+2. 稳定版：LiveContainer「模块」页**根目录**导入，点 **Sign** 签名（不签名会报 `code signature invalid`），开启开发者模式「注入到 LiveContainer 自身」；
+   带 add-on 的 nightly 版：从 Add-ons 管理导入（放进 `Tweaks/UIAddOns`），不需要开发者模式注入开关；
+3. 彻底重启 LiveContainer（更新后第一次启动可能仍运行旧副本，再重启一次生效）；
 4. 建议开启多任务设置「默认以多任务模式启动」和「以最大化启动」。
 
 只在主 LiveContainer 生效（LC2/LC3 是启动器，无模块页）；普通模式启动的应用不受影响。
 
 ## 救回
 
-LC 打不开时：用「文件」App 进 `Documents/Tweaks` 删除或改名停用 dylib，并一并删除 App Group `LiveContainer/Tweaks` 里的副本，再打开 LC。
+LC 打不开或卸载时：用「文件」App 删除 `Documents/Tweaks`（含 `UIAddOns`、`global` 子文件夹）里的 dylib，并一并删除 App Group `LiveContainer/Tweaks`（含 `global`）里的副本，再打开 LC。
 
 ---
 
@@ -54,17 +55,18 @@ LC 打不开时：用「文件」App 进 `Documents/Tweaks` 删除或改名停�
 
 See [Releases](https://github.com/HHYWYH/LC-Advanced-Background/releases) for what's new in each version.
 
-Also by the same author: [LC Source Browser](https://github.com/HHYWYH/LC-Source-Browser).
+Also by the same author: [Sources+](https://github.com/HHYWYH/LC-SourcesPlus).
 
 ## Install
 
 1. Download `LCAdvancedBackground.dylib` from the Release;
-2. Import it into the **root** of LiveContainer's **Modules** page and tap **Sign** (without signing it fails with `code signature invalid`);
-3. Enable **Inject into LiveContainer itself** in developer settings and fully restart LiveContainer;
+2. Stable: import it into the **root** of LiveContainer's **Modules** page, tap **Sign** (without signing it fails with `code signature invalid`), and enable **Inject into LiveContainer itself** in developer settings;
+   Nightly with add-ons: import it from the Add-ons manager (into `Tweaks/UIAddOns`); the developer inject toggle is not needed;
+3. Fully restart LiveContainer (the first launch after updating may still run the old copy; restart once more);
 4. Enabling "Launch in multitask mode" and "Launch maximized" is recommended.
 
 Main LiveContainer only (LC2/LC3 are launcher-only); classic launches are unaffected.
 
 ## Rescue
 
-If LiveContainer won't open: delete or rename the dylib in `Documents/Tweaks` via the Files app, delete the mirrored copy in the App Group's `LiveContainer/Tweaks` too, then reopen LC.
+If LiveContainer won't open, or to uninstall: delete the dylib from `Documents/Tweaks` (including the `UIAddOns` and `global` subfolders) via the Files app, delete the mirrored copies in the App Group's `LiveContainer/Tweaks` (including `global`) too, then reopen LC.

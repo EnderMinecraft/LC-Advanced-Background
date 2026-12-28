@@ -305,10 +305,10 @@ final class ThumbnailCapture: NSObject {
 // MARK: - App icons (fallback card face)
 
 enum AppIconLoader {
-    private static var cache: [String: UIImage] = [:]
+    private static var cache: [String: UIImage?] = [:]
 
     static func icon(appName: String) -> UIImage? {
-        if let cached = cache[appName] { return cached }
+        if let hit = cache[appName] { return hit }
         for directory in applicationsDirectories() {
             guard let bundles = try? FileManager.default
                 .contentsOfDirectory(at: directory,
@@ -322,6 +322,9 @@ enum AppIconLoader {
                 return icon
             }
         }
+        // Cache failures too: syncWindowBar retries every tick,
+        // and rescanning all bundles each time is wasted work.
+        cache.updateValue(nil, forKey: appName)
         return nil
     }
 

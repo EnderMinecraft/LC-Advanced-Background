@@ -429,7 +429,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// opened without default-maximize.
     static func syncWindowBar(_ entry: RunningAppEntry) {
         guard let view = entry.view, !view.isHidden,
-              !isMaximized(view),
+              view.alpha > 0.99, !isMaximized(view),
               let controller = controller(of: view),
               let bar = controller.value(forKey: "navigationBar")
                   as? UINavigationBar
@@ -438,8 +438,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
             styleWindowBar(controller, entry: entry)
-        } else if (controller as? UIViewController)?
-            .navigationItem.leftBarButtonItem?.customView == nil {
+        } else if objc_getAssociatedObject(
+            controller, &styledKey) == nil {
             styleWindowBar(controller, entry: entry)
         }
     }
@@ -468,11 +468,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         height: original.height)
                     _ = controller.perform(NSSelectorFromString(
                         "updateVerticalConstraints"))
-                    styleWindowBar(controller, entry: entry)
                     view.layoutIfNeeded()
                 }
             }
-            UIView.animate(withDuration: 0.18) { view.alpha = 1 }
+            UIView.animate(withDuration: 0.18, animations: {
+                view.alpha = 1
+            }, completion: { _ in
+                if !isMaximized(view), view.window != nil {
+                    styleWindowBar(controller, entry: entry)
+                }
+            })
         }
     }
 
@@ -526,6 +531,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                        green: CGFloat(g) / d,
                        blue: CGFloat(b) / d, alpha: 1)
     }
+
+    private static var styledKey: UInt8 = 0
 
     /// Window bar: app icon on the left instead of the
     /// centered name; three independent glass buttons.
@@ -596,6 +603,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             vc.title = nil
             nav.title = nil
         }
+        // Reload the items so the bar actually picks up the
+        // custom views, and mark this controller styled so
+        // syncWindowBar stops guessing from bar geometry.
+        let left = nav.leftBarButtonItems
+        let right = nav.rightBarButtonItems
+        nav.leftBarButtonItems = nil
+        nav.rightBarButtonItems = nil
+        nav.leftBarButtonItems = left
+        nav.rightBarButtonItems = right
+        objc_setAssociatedObject(
+            controller, &styledKey, true,
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
 

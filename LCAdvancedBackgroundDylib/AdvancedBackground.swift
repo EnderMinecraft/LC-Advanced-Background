@@ -192,31 +192,42 @@ final class EdgeDockAutoCollapse: NSObject {
     /// the group folder so shared guests load us too. Removing
     /// the plugin must delete this copy as well (see README).
     private static func mirrorToGroup() {
-        var info = Dl_info()
         let fm = FileManager.default
         guard let group = ThumbnailStore.appGroupPath(),
-              dladdr(#dsohandle, &info) != 0,
-              let p = info.dli_fname else { return }
-        let src = String(cString: p)
-        let dir = group.appendingPathComponent(
-            "LiveContainer/Tweaks", isDirectory: true)
-        let dst = dir.appendingPathComponent(
-            "LCAdvancedBackground.dylib").path
-        guard src != dst,
-              !fm.contentsEqual(atPath: src, andPath: dst)
+              let home = ProcessInfo.processInfo
+                  .environment["HOME"] else { return }
+        let tweaks = URL(fileURLWithPath: home)
+            .appendingPathComponent("Documents/Tweaks")
+        let name = "LCAdvancedBackground.dylib"
+        // Source is always the user-installed file (add-on
+        // folder first): nightly loads global before add-ons,
+        // so mirroring from ourselves would let a stale copy
+        // keep winning after an update. First launch after
+        // updating may still run the old copy; restart once.
+        guard let src = ["UIAddOns/" + name, name]
+            .map({ tweaks.appendingPathComponent($0).path })
+            .first(where: { fm.fileExists(atPath: $0) })
         else { return }
-        try? fm.createDirectory(at: dir,
-                                withIntermediateDirectories: true)
-        // Write to a temp file first, then atomically replace,
-        // so a kill mid-copy cannot leave a truncated dylib in
-        // the shared folder. The .tmp suffix keeps it from
-        // being loaded as a tweak.
-        let tmp = dst + ".tmp"
-        try? fm.removeItem(atPath: tmp)
-        do { try fm.copyItem(atPath: src, toPath: tmp) }
-        catch { return }
-        if rename(tmp, dst) != 0 {
+        let shared = group.appendingPathComponent(
+            "LiveContainer/Tweaks")
+        for dir in [shared,
+                    shared.appendingPathComponent("global"),
+                    tweaks.appendingPathComponent("global")] {
+            let dst = dir.appendingPathComponent(name).path
+            guard src != dst,
+                  !fm.contentsEqual(atPath: src, andPath: dst)
+            else { continue }
+            try? fm.createDirectory(
+                at: dir, withIntermediateDirectories: true)
+            // Temp file + atomic rename: a kill mid-copy must
+            // not leave a truncated dylib where it gets loaded.
+            let tmp = dst + ".tmp"
             try? fm.removeItem(atPath: tmp)
+            do { try fm.copyItem(atPath: src, toPath: tmp) }
+            catch { continue }
+            if rename(tmp, dst) != 0 {
+                try? fm.removeItem(atPath: tmp)
+            }
         }
     }
 
