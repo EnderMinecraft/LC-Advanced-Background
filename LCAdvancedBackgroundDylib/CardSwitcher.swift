@@ -464,8 +464,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   as? UINavigationBar
         else { return }
         if bar.isHidden || bar.frame.height < 1 {
-            _ = controller.perform(NSSelectorFromString(
-                "updateVerticalConstraints"))
+            // No animation: the stack view would otherwise
+            // animate the bar height 0 -> 44 (slide-down).
+            UIView.performWithoutAnimation {
+                _ = controller.perform(NSSelectorFromString(
+                    "updateVerticalConstraints"))
+                view.layoutIfNeeded()
+            }
             styleWindowBar(controller, entry: entry)
         } else {
             let nav = controller.value(forKey: "navigationItem")
@@ -540,18 +545,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         $0 !== view && !$0.isHidden
                             && !isMaximized($0)
                     }
-                // Diagonal cascade top-left to bottom-right;
-                // phone width only fits four steps before
-                // cycling back to stacking.
-                let slots: [(CGFloat, CGFloat)] = [
-                    (2.0 / 3, 2.0 / 3), (1, 1),
-                    (0, 0), (1.0 / 3, 1.0 / 3)]
-                let frames = slots.map { s in
+                // Diagonal cascade from top-left; phone width
+                // fits four steps before cycling. Vertical
+                // step is just bar + a sliver of content, and
+                // the whole cascade sits lower on screen.
+                let frames = (0..<4).map { i in
                     CGRect(
                         x: maxF.minX
-                            + (maxF.width - original.width) * s.0,
-                        y: maxF.minY
-                            + (maxF.height - original.height) * s.1,
+                            + (maxF.width - original.width)
+                                * CGFloat(i) / 3,
+                        y: min(maxF.minY + 40 + CGFloat(i) * 64,
+                               maxF.maxY - original.height),
                         width: original.width,
                         height: original.height)
                 }
