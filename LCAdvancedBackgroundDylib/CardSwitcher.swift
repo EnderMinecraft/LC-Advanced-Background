@@ -133,6 +133,54 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         UIView.animate(withDuration: 0.25) {
             viewController.view.alpha = 1
         }
+        // Reverse hero: the front full-screen app shrinks
+        // into its card; other cards stagger in.
+        if !UIAccessibility.isReduceMotionEnabled {
+            viewController.view.layoutIfNeeded()
+            for (i, card) in cards.enumerated() {
+                card.alpha = 0
+                card.transform = CGAffineTransform(
+                    translationX: 0, y: 24)
+                UIView.animate(
+                    withDuration: 0.35,
+                    delay: Double(i) * 0.04,
+                    usingSpringWithDamping: 0.85,
+                    initialSpringVelocity: 0,
+                    options: .allowUserInteraction) {
+                    card.alpha = 1
+                    card.transform = .identity
+                }
+            }
+            if let front = RunningApps.shared.liveEntries()
+                .first(where: {
+                    $0.view.map {
+                        !$0.isHidden && Self.isMaximized($0)
+                    } ?? false
+                }),
+               let card = cards.first(where: {
+                   $0.entryUUID == front.uuid
+               }),
+               let hero = card.innerView.snapshotView(
+                   afterScreenUpdates: false) {
+                let target = card.innerView.convert(
+                    card.innerView.bounds,
+                    to: viewController.view)
+                hero.frame = viewController.view.bounds
+                hero.clipsToBounds = true
+                viewController.view.addSubview(hero)
+                UIView.animate(
+                    withDuration: 0.38, delay: 0,
+                    usingSpringWithDamping: 0.9,
+                    initialSpringVelocity: 0,
+                    options: .allowUserInteraction,
+                    animations: {
+                        hero.frame = target
+                        hero.layer.cornerRadius = 28
+                    }, completion: { _ in
+                        hero.removeFromSuperview()
+                    })
+            }
+        }
         if !UIAccessibility.isReduceMotionEnabled,
            let scrollView {
             viewController.view.layoutIfNeeded()
@@ -543,15 +591,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // Diagonal cascade top-left to bottom-right;
                 // phone width only fits four steps before
                 // cycling back to stacking.
-                let slots: [(CGFloat, CGFloat)] = [
-                    (2.0 / 3, 2.0 / 3), (1, 1),
-                    (0, 0), (1.0 / 3, 1.0 / 3)]
-                let frames = slots.map { s in
+                let frames = (0..<4).map { i in
                     CGRect(
                         x: maxF.minX
-                            + (maxF.width - original.width) * s.0,
-                        y: maxF.minY
-                            + (maxF.height - original.height) * s.1,
+                            + (maxF.width - original.width)
+                                * CGFloat(i) / 3,
+                        y: min(maxF.minY + 40 + CGFloat(i) * 50,
+                               maxF.maxY - original.height),
                         width: original.width,
                         height: original.height)
                 }
@@ -891,8 +937,30 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         view.isHidden = false
         view.alpha = 1
         view.transform = .identity
-        view.superview?.bringSubviewToFront(view)
-        Self.raiseFloatingWindows()
+        // Keep floating windows on top throughout: insert a
+        // full-screen target below them instead of bringing
+        // it to front and re-raising them (visible jump).
+        if Self.isMaximized(view),
+           let superview = view.superview {
+            let floating = RunningApps.shared.liveEntries()
+                .compactMap { $0.view }
+                .filter {
+                    $0 !== view && !$0.isHidden
+                        && !Self.isMaximized($0)
+                        && $0.superview === superview
+                }
+            if let lowest = floating.min(by: {
+                superview.subviews.firstIndex(of: $0) ?? 0
+                    < superview.subviews.firstIndex(of: $1) ?? 0
+            }) {
+                superview.insertSubview(view, belowSubview: lowest)
+            } else {
+                superview.bringSubviewToFront(view)
+            }
+        } else {
+            view.superview?.bringSubviewToFront(view)
+            Self.raiseFloatingWindows()
+        }
         if let manager {
             EdgeDockAutoCollapse.collapse(manager)
         }
@@ -1051,7 +1119,19 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     var onLock: (() -> Void)?
     var entryUUID: String { entry.uuid }
     var isLocked = false {
-        didSet { lockIcon.isHidden = !isLocked }
+        didSet {
+            lockIcon.isHidden = !isLocked
+            if isLocked, !oldValue {
+                lockIcon.transform = CGAffineTransform(
+                    scaleX: 0.4, y: 0.4)
+                UIView.animate(
+                    withDuration: 0.35, delay: 0,
+                    usingSpringWithDamping: 0.5,
+                    initialSpringVelocity: 0) {
+                    self.lockIcon.transform = .identity
+                }
+            }
+        }
     }
     private let lockIcon = UIImageView(
         image: UIImage(systemName: "lock.fill"))
