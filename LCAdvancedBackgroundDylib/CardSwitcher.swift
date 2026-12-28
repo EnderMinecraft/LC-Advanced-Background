@@ -451,9 +451,42 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
             styleWindowBar(controller, entry: entry)
-        } else if objc_getAssociatedObject(
-            controller, &styledKey) == nil {
-            styleWindowBar(controller, entry: entry)
+        } else {
+            let nav = controller.value(forKey: "navigationItem")
+                as? UINavigationItem
+            let items = (nav?.leftBarButtonItems ?? [])
+                + (nav?.rightBarButtonItems ?? [])
+            let missing = !items.contains {
+                $0.customView?.window != nil
+            }
+            if objc_getAssociatedObject(
+                controller, &styledKey) == nil {
+                styleWindowBar(controller, entry: entry)
+            } else if missing {
+                // Styled once but buttons not on screen:
+                // retry a few times, then give up loudly
+                // instead of restyling every tick forever.
+                let now = Date()
+                var state = barRetry[entry.uuid]
+                    ?? (count: 0, last: .distantPast)
+                guard state.count < 3,
+                      now.timeIntervalSince(state.last) >= 2
+                else {
+                    if state.count == 3 {
+                        NSLog("[LCAB] bar buttons missing: %@",
+                              entry.name)
+                        state.count = 4
+                        barRetry[entry.uuid] = state
+                    }
+                    return
+                }
+                state.count += 1
+                state.last = now
+                barRetry[entry.uuid] = state
+                styleWindowBar(controller, entry: entry)
+            } else {
+                barRetry[entry.uuid] = nil
+            }
         }
     }
 
@@ -546,6 +579,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private static var styledKey: UInt8 = 0
+    private static var barRetry:
+        [String: (count: Int, last: Date)] = [:]
+    private static var switchCount = 0
+    private static var paused = Set<String>()
 
     /// Window bar: app icon on the left instead of the
     /// centered name; three independent glass buttons.
@@ -656,6 +693,63 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     /// Switching back to a PiP app: stop PiP first, otherwise
     /// unhiding can leave a blank/stuck window.
+    private static func isPiP(_ controller: NSObject) -> Bool {
+        let check = NSSelectorFromString("isPiPWithDecoratedVC:")
+        guard let cls = NSClassFromString("PiPManager") as AnyObject?,
+              cls.responds(to: NSSelectorFromString("shared")),
+              let pip = cls.perform(NSSelectorFromString("shared"))?
+                  .takeUnretainedValue() as? NSObject,
+              pip.responds(to: check)
+        else { return false }
+        typealias Fn = @convention(c)
+            (AnyObject, Selector, AnyObject) -> Bool
+        return unsafeBitCast(pip.method(for: check), to: Fn.self)(
+            pip, check, controller)
+    }
+
+    /// Minimized windows keep their scene foreground upstream,
+    /// so video keeps playing audio. Flip the scene to
+    /// background while hidden (never for PiP), restore on
+    /// return. Called on the strip refresh tick.
+    static func syncForeground(_ entry: RunningAppEntry) {
+        let update = NSSelectorFromString("updateSettingsWithBlock:")
+        guard let view = entry.view,
+              let c = controller(of: view),
+              c.responds(to: NSSelectorFromString("appSceneVC")),
+              let app = c.value(forKey: "appSceneVC") as? NSObject,
+              app.responds(to: update),
+              app.responds(to: NSSelectorFromString("presenter")),
+              let presenter = app.value(forKey: "presenter")
+                  as? NSObject,
+              presenter.responds(to: NSSelectorFromString("scene")),
+              let scene = presenter.value(forKey: "scene")
+                  as? NSObject,
+              scene.responds(to: NSSelectorFromString("settings")),
+              let settings = scene.value(forKey: "settings")
+                  as? NSObject,
+              settings.responds(
+                  to: NSSelectorFromString("isForeground"))
+        else { return }
+        let pause = view.isHidden && !isPiP(c)
+        guard pause || paused.contains(entry.uuid),
+              settings.value(forKey: "foreground") as? Bool == pause
+        else { return }
+        let block: @convention(block) (NSObject) -> Void = {
+            NSLog("[LCAB] foreground block pause=%d", pause ? 1 : 0)
+            if $0.responds(
+                to: NSSelectorFromString("setForeground:")) {
+                $0.setValue(!pause, forKey: "foreground")
+            }
+        }
+        _ = app.perform(update, with: block)
+        if pause { paused.insert(entry.uuid) }
+        else { paused.remove(entry.uuid) }
+    }
+
+    static func prunePaused(liveUUIDs: Set<String>) {
+        paused.formIntersection(liveUUIDs)
+    }
+
     private static func stopPiPIfNeeded(_ view: UIView) {
         let delegate = NSSelectorFromString("_viewDelegate")
         let check = NSSelectorFromString("isPiPWithDecoratedVC:")
@@ -677,6 +771,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private func switchTo(_ entry: RunningAppEntry) {
+        Self.switchCount += 1
+        let generation = Self.switchCount
+        Self.barRetry[entry.uuid] = nil
         guard let view = entry.view else {
             RunningApps.shared.unregister(uuid: entry.uuid)
             rebuildCards()
@@ -692,6 +789,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         Self.raiseFloatingWindows()
         if let manager {
             EdgeDockAutoCollapse.collapse(manager)
+        }
+        // Diagnostic only (no re-raise yet): where does the
+        // switched window actually sit shortly after?
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard generation == Self.switchCount,
+                  !view.isHidden else { return }
+            let subs = view.superview?.subviews ?? []
+            NSLog("[LCAB] z %d/%d %@",
+                  subs.firstIndex(of: view) ?? -1,
+                  subs.count - 1, entry.name)
         }
         dismiss()
     }
@@ -710,6 +817,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// close path (same as the window bar's ✕ button). The exit
     /// hook skips the upstream CurlUp for manual closes.
     private func terminate(_ entry: RunningAppEntry) {
+        Self.paused.remove(entry.uuid)
         guard let view = entry.view else { return }
         if let controller = Self.controller(of: view) {
             let closeSelector = NSSelectorFromString("closeWindow")
