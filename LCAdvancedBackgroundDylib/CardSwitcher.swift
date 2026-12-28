@@ -265,6 +265,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             card.onPanEnded = { [weak self] in
                 self?.updateScrollEffects()
             }
+            card.isLocked = Self.locked.contains(entry.uuid)
+            card.onLock = { [weak self] in
+                Self.locked.formSymmetricDifference([entry.uuid])
+                self?.rebuildCards()
+            }
             scrollView.addSubview(card)
             return card
         }
@@ -599,6 +604,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         [String: (count: Int, last: Date)] = [:]
     private static var switchCount = 0
     private static var paused = Set<String>()
+    /// Cards protected from clear-all (pull down to toggle).
+    /// In-memory only; single swipe-up still closes.
+    static var locked = Set<String>()
 
     /// Window bar: app icon on the left instead of the
     /// centered name; three independent glass buttons.
@@ -840,6 +848,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// hook skips the upstream CurlUp for manual closes.
     private func terminate(_ entry: RunningAppEntry) {
         Self.paused.remove(entry.uuid)
+        Self.locked.remove(entry.uuid)
         guard let view = entry.view else { return }
         if let controller = Self.controller(of: view) {
             let closeSelector = NSSelectorFromString("closeWindow")
@@ -864,6 +873,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     @objc private func clearAllTapped() {
         let entries = RunningApps.shared.liveEntries()
+            .filter { !Self.locked.contains($0.uuid) }
         guard !entries.isEmpty else { return }
         let alert = UIAlertController(
             title: L10n.clearAllTitle,
@@ -874,16 +884,23 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         alert.addAction(UIAlertAction(
             title: L10n.closeAll, style: .destructive) { [weak self] _ in
             guard let self else { return }
-            for card in cards {
+            let targets = cards.filter {
+                !Self.locked.contains($0.entryUUID)
+            }
+            for card in targets {
                 card.animateUpAndOut()
             }
-            let total = 0.3 + Double(max(cards.count - 1, 0)) * 0.05
+            let total = 0.3 + Double(max(targets.count - 1, 0)) * 0.05
             DispatchQueue.main.asyncAfter(deadline: .now() + total) {
                 for entry in entries {
                     self.terminate(entry)
                     RunningApps.shared.unregister(uuid: entry.uuid)
                 }
-                self.dismiss(animated: false)
+                if Self.locked.isEmpty {
+                    self.dismiss(animated: false)
+                } else {
+                    self.rebuildCards()
+                }
             }
         })
         rootViewController?.present(alert, animated: true)
@@ -921,6 +938,13 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     var onHold: (() -> Void)?
     var onClose: (() -> Void)?
     var onPanEnded: (() -> Void)?
+    var onLock: (() -> Void)?
+    var entryUUID: String { entry.uuid }
+    var isLocked = false {
+        didSet { lockIcon.isHidden = !isLocked }
+    }
+    private let lockIcon = UIImageView(
+        image: UIImage(systemName: "lock.fill"))
     let innerView = UIView()
 
     private let entry: RunningAppEntry
@@ -945,6 +969,14 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         innerView.layer.borderColor = UIColor.white
             .withAlphaComponent(0.18).cgColor
         addSubview(innerView)
+        lockIcon.tintColor = .white
+        lockIcon.backgroundColor = UIColor.black
+            .withAlphaComponent(0.45)
+        lockIcon.layer.cornerRadius = 14
+        lockIcon.clipsToBounds = true
+        lockIcon.contentMode = .center
+        lockIcon.isHidden = true
+        addSubview(lockIcon)
 
         gradientLayer.colors = [
             UIColor(white: 0.22, alpha: 1).cgColor,
@@ -1039,6 +1071,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         nameLabel.frame = CGRect(
             x: 16, y: iconView.frame.maxY + 16,
             width: bounds.width - 32, height: 24)
+        lockIcon.frame = CGRect(
+            x: bounds.width - 40, y: 12, width: 28, height: 28)
     }
 
     @objc private func cardTapped() { onTap?() }
@@ -1069,6 +1103,15 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             alpha = max(0.35, 1 + dy / 320)
         case .ended, .cancelled:
             let velocity = gesture.velocity(in: superview).y
+            if gesture.state == .ended, translation.y > 90 {
+                UIImpactFeedbackGenerator(style: .rigid)
+                    .impactOccurred()
+                // Toggle after the spring-back finishes so the
+                // rebuild does not cut the animation.
+                let lock = onLock
+                let ended = onPanEnded
+                onPanEnded = { ended?(); lock?() }
+            }
             if translation.y < -110 || velocity < -700 {
                 animateOutAndClose()
             } else {
