@@ -472,8 +472,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 as? UINavigationItem
             let items = (nav?.leftBarButtonItems ?? [])
                 + (nav?.rightBarButtonItems ?? [])
-            let missing = !items.contains {
+            var missing = !items.contains {
                 $0.customView?.window != nil
+            }
+            if missing {
+                // May just be unlaid-out; check again before
+                // paying for a full restyle.
+                bar.setNeedsLayout()
+                bar.layoutIfNeeded()
+                missing = !items.contains {
+                    $0.customView?.window != nil
+                }
             }
             if objc_getAssociatedObject(
                 controller, &styledKey) == nil {
@@ -485,12 +494,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 let now = Date()
                 var state = barRetry[entry.uuid]
                     ?? (count: 0, last: .distantPast)
-                guard state.count < 3,
-                      now.timeIntervalSince(state.last) >= 2
+                guard state.count < 10,
+                      now.timeIntervalSince(state.last) >= 0.25
                 else {
-                    if state.count == 3 {
+                    if state.count == 10 {
                         LCABLog.add("bar buttons missing: \(entry.name)")
-                        state.count = 4
+                        state.count = 11
                         barRetry[entry.uuid] = state
                     }
                     return
