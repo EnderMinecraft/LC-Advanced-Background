@@ -589,9 +589,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     styleWindowBar(controller, entry: entry)
                 }
             }
+            // The bar height change is animated by the stack
+            // view (slide-down). Fade the bar in with the
+            // window instead so it appears in place.
+            let bar = controller.value(forKey: "navigationBar")
+                as? UIView
+            if !isMaximized(view) { bar?.alpha = 0 }
             UIView.animate(withDuration: 0.18, animations: {
                 view.alpha = 1
+                bar?.alpha = 1
             }, completion: { _ in
+                bar?.alpha = 1
                 if !isMaximized(view), view.window != nil {
                     styleWindowBar(controller, entry: entry)
                 }
@@ -899,6 +907,40 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             LCABLog.add(String(format: "z %d/%d %@",
                   subs.firstIndex(of: view) ?? -1,
                   subs.count - 1, entry.name))
+        }
+        // Hero: grow the tapped card to full screen while
+        // the switcher background fades, instead of a plain
+        // cross-fade. Skipped for windowed targets (they do
+        // not fill the screen) and Reduce Motion.
+        if isOpen, Self.isMaximized(view),
+           !UIAccessibility.isReduceMotionEnabled,
+           let root = rootViewController?.view,
+           let card = cards.first(where: {
+               $0.entryUUID == entry.uuid
+           }),
+           let hero = card.innerView.snapshotView(
+               afterScreenUpdates: false) {
+            hero.frame = card.innerView.convert(
+                card.innerView.bounds, to: root)
+            hero.layer.cornerRadius = 28
+            hero.clipsToBounds = true
+            root.addSubview(hero)
+            isOpen = false
+            UIView.animate(
+                withDuration: 0.38, delay: 0,
+                usingSpringWithDamping: 0.9,
+                initialSpringVelocity: 0,
+                options: .allowUserInteraction,
+                animations: {
+                    hero.frame = root.bounds
+                    hero.layer.cornerRadius = 0
+                    for sub in root.subviews where sub !== hero {
+                        sub.alpha = 0
+                    }
+                }, completion: { _ in
+                    self.dismiss(animated: false)
+                })
+            return
         }
         dismiss()
     }
