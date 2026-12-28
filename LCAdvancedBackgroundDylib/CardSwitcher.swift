@@ -540,9 +540,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         $0 !== view && !$0.isHidden
                             && !isMaximized($0)
                     }
+                // Diagonal cascade top-left to bottom-right;
+                // phone width only fits four steps before
+                // cycling back to stacking.
                 let slots: [(CGFloat, CGFloat)] = [
-                    (0.5, 0.5), (0.5, 0), (0.5, 1),
-                    (0, 0), (1, 1), (1, 0), (0, 1)]
+                    (0, 0), (1.0 / 3, 1.0 / 3),
+                    (2.0 / 3, 2.0 / 3), (1, 1)]
                 let frames = slots.map { s in
                     CGRect(
                         x: maxF.minX
@@ -656,12 +659,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                                        entry: RunningAppEntry) {
         let t0 = CACurrentMediaTime()
         defer {
-            LCABLog.add(String(
-                format: "style %.1fms %@",
-                (CACurrentMediaTime() - t0) * 1000, entry.name))
+            let ms = (CACurrentMediaTime() - t0) * 1000
+            if ms > 20 {
+                LCABLog.add(String(
+                    format: "style %.1fms %@", ms, entry.name))
+            }
         }
         guard let vc = controller as? UIViewController else { return }
-        let nav = vc.navigationItem
+        // Upstream declares its own navigationItem property;
+        // read it via KVC so styling and the missing-check in
+        // syncWindowBar look at the same object.
+        guard let nav = controller.value(forKey: "navigationItem")
+            as? UINavigationItem else { return }
         let icon = AppIconLoader.icon(appName: entry.name)
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
