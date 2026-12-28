@@ -315,6 +315,15 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
+        let logLabel = UILabel()
+        logLabel.font = .monospacedSystemFont(
+            ofSize: 10, weight: .regular)
+        logLabel.textColor = .secondaryLabel
+        logLabel.numberOfLines = 0
+        logLabel.text = LCABLog.lines.isEmpty
+            ? "LCAB log: (empty)"
+            : LCABLog.lines.joined(separator: "\n")
+        stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         let fit = stack.systemLayoutSizeFitting(

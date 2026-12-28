@@ -2,6 +2,17 @@ import UIKit
 
 /// System-language localization: Chinese when the preferred
 /// language is Chinese, English otherwise.
+/// Ring buffer of diagnostic lines, shown at the bottom of
+/// the strip settings panel (no Console access on iPhone).
+enum LCABLog {
+    private(set) static var lines: [String] = []
+    static func add(_ line: String) {
+        NSLog("[LCAB] %@", line)
+        lines.append(line)
+        if lines.count > 8 { lines.removeFirst(lines.count - 8) }
+    }
+}
+
 enum L10n {
     private static var isChinese: Bool {
         Locale.preferredLanguages.first?
@@ -473,8 +484,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                       now.timeIntervalSince(state.last) >= 2
                 else {
                     if state.count == 3 {
-                        NSLog("[LCAB] bar buttons missing: %@",
-                              entry.name)
+                        LCABLog.add("bar buttons missing: \(entry.name)")
                         state.count = 4
                         barRetry[entry.uuid] = state
                     }
@@ -516,6 +526,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         "updateVerticalConstraints"))
                     view.layoutIfNeeded()
                 }
+            }
+            // switchTo raised old floating windows above this
+            // one while it was still full-screen; now that it
+            // is windowed, put it back on top.
+            if !isMaximized(view) {
+                view.superview?.bringSubviewToFront(view)
             }
             UIView.animate(withDuration: 0.18, animations: {
                 view.alpha = 1
@@ -588,6 +604,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// centered name; three independent glass buttons.
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
+        let t0 = CACurrentMediaTime()
+        defer {
+            LCABLog.add(String(
+                format: "style %.1fms %@",
+                (CACurrentMediaTime() - t0) * 1000, entry.name))
+        }
         guard let vc = controller as? UIViewController else { return }
         let nav = vc.navigationItem
         let icon = AppIconLoader.icon(appName: entry.name)
@@ -735,7 +757,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               settings.value(forKey: "foreground") as? Bool == pause
         else { return }
         let block: @convention(block) (NSObject) -> Void = {
-            NSLog("[LCAB] foreground block pause=%d", pause ? 1 : 0)
+            LCABLog.add("foreground block pause=\(pause ? 1 : 0)")
             if $0.responds(
                 to: NSSelectorFromString("setForeground:")) {
                 $0.setValue(!pause, forKey: "foreground")
@@ -796,9 +818,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             guard generation == Self.switchCount,
                   !view.isHidden else { return }
             let subs = view.superview?.subviews ?? []
-            NSLog("[LCAB] z %d/%d %@",
+            LCABLog.add(String(format: "z %d/%d %@",
                   subs.firstIndex(of: view) ?? -1,
-                  subs.count - 1, entry.name)
+                  subs.count - 1, entry.name))
         }
         dismiss()
     }
