@@ -137,7 +137,6 @@ final class EdgeDockAutoCollapse: NSObject {
         Self.installHooks(on: type(of: manager))
         CloseHook.manager = manager
         CloseHook.install()
-        Self.mirrorToGroup()
         FloatingOrb.shared.start(manager: manager)
     }
 
@@ -186,51 +185,6 @@ final class EdgeDockAutoCollapse: NSObject {
         }
         return true
     }
-
-    /// Shared apps load tweaks from the App Group Tweaks folder,
-    /// private ones from Documents/Tweaks. Mirror ourselves into
-    /// the group folder so shared guests load us too. Removing
-    /// the plugin must delete this copy as well (see README).
-    private static func mirrorToGroup() {
-        let fm = FileManager.default
-        guard let group = ThumbnailStore.appGroupPath(),
-              let home = ProcessInfo.processInfo
-                  .environment["HOME"] else { return }
-        let tweaks = URL(fileURLWithPath: home)
-            .appendingPathComponent("Documents/Tweaks")
-        let name = "LCAdvancedBackground.dylib"
-        // Source is always the user-installed file (add-on
-        // folder first): nightly loads global before add-ons,
-        // so mirroring from ourselves would let a stale copy
-        // keep winning after an update. First launch after
-        // updating may still run the old copy; restart once.
-        guard let src = ["UIAddOns/" + name, name]
-            .map({ tweaks.appendingPathComponent($0).path })
-            .first(where: { fm.fileExists(atPath: $0) })
-        else { return }
-        let shared = group.appendingPathComponent(
-            "LiveContainer/Tweaks")
-        for dir in [shared,
-                    shared.appendingPathComponent("global"),
-                    tweaks.appendingPathComponent("global")] {
-            let dst = dir.appendingPathComponent(name).path
-            guard src != dst,
-                  !fm.contentsEqual(atPath: src, andPath: dst)
-            else { continue }
-            try? fm.createDirectory(
-                at: dir, withIntermediateDirectories: true)
-            // Temp file + atomic rename: a kill mid-copy must
-            // not leave a truncated dylib where it gets loaded.
-            let tmp = dst + ".tmp"
-            try? fm.removeItem(atPath: tmp)
-            do { try fm.copyItem(atPath: src, toPath: tmp) }
-            catch { continue }
-            if rename(tmp, dst) != 0 {
-                try? fm.removeItem(atPath: tmp)
-            }
-        }
-    }
-
 
     /// The plugin drives upstream internals by name; a missing
     /// key would crash via KVC. Check first and stay inert on

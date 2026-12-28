@@ -260,7 +260,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             card.onHold = { [weak self] in
                 self?.toggleWindowMode(entry)
             }
-            card.onTap = { [weak self] in self?.switchTo(entry) }
+            card.onTap = { [weak self] in self?.switchTo(entry, hero: true) }
             card.onClose = { [weak self] in self?.close(entry) }
             card.onPanEnded = { [weak self] in
                 self?.updateScrollEffects()
@@ -875,7 +875,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
 
-    private func switchTo(_ entry: RunningAppEntry) {
+    private func switchTo(_ entry: RunningAppEntry,
+                          hero: Bool = false) {
         Self.switchCount += 1
         let generation = Self.switchCount
         Self.barRetry[entry.uuid] = nil
@@ -909,7 +910,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // the switcher background fades, instead of a plain
         // cross-fade. Skipped for windowed targets (they do
         // not fill the screen) and Reduce Motion.
-        if isOpen, Self.isMaximized(view),
+        if hero, isOpen, Self.isMaximized(view),
            !UIAccessibility.isReduceMotionEnabled,
            let root = rootViewController?.view,
            let card = cards.first(where: {
