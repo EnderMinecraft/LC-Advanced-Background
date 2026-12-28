@@ -540,17 +540,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         $0 !== view && !$0.isHidden
                             && !isMaximized($0)
                     }
-                // Diagonal cascade from top-left; phone width
-                // fits four steps before cycling. Vertical
-                // step is just bar + a sliver of content, and
-                // the whole cascade sits lower on screen.
-                let frames = (0..<4).map { i in
+                // Diagonal cascade top-left to bottom-right;
+                // phone width only fits four steps before
+                // cycling back to stacking.
+                let slots: [(CGFloat, CGFloat)] = [
+                    (2.0 / 3, 2.0 / 3), (1, 1),
+                    (0, 0), (1.0 / 3, 1.0 / 3)]
+                let frames = slots.map { s in
                     CGRect(
                         x: maxF.minX
-                            + (maxF.width - original.width)
-                                * CGFloat(i) / 3,
-                        y: min(maxF.minY + 40 + CGFloat(i) * 50,
-                               maxF.maxY - original.height),
+                            + (maxF.width - original.width) * s.0,
+                        y: maxF.minY
+                            + (maxF.height - original.height) * s.1,
                         width: original.width,
                         height: original.height)
                 }
