@@ -544,8 +544,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // phone width only fits four steps before
                 // cycling back to stacking.
                 let slots: [(CGFloat, CGFloat)] = [
-                    (0, 0), (1.0 / 3, 1.0 / 3),
-                    (2.0 / 3, 2.0 / 3), (1, 1)]
+                    (2.0 / 3, 2.0 / 3), (1, 1),
+                    (0, 0), (1.0 / 3, 1.0 / 3)]
                 let frames = slots.map { s in
                     CGRect(
                         x: maxF.minX
@@ -582,6 +582,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             // is windowed, put it back on top.
             if !isMaximized(view) {
                 view.superview?.bringSubviewToFront(view)
+                // Style while still transparent so the bar is
+                // already in place when the window fades in,
+                // instead of sliding down afterwards.
+                UIView.performWithoutAnimation {
+                    styleWindowBar(controller, entry: entry)
+                }
             }
             UIView.animate(withDuration: 0.18, animations: {
                 view.alpha = 1
@@ -608,7 +614,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     /// Button tint from the icon's edge (background) color;
     /// neutral icons fall back to label.
-    private static func tint(for icon: UIImage) -> UIColor {
+    private static var tintCache: [String: UIColor] = [:]
+
+    private static func tint(for icon: UIImage,
+                             name: String) -> UIColor {
+        if let cached = tintCache[name] { return cached }
+        let color = computeTint(for: icon)
+        tintCache[name] = color
+        return color
+    }
+
+    private static func computeTint(for icon: UIImage) -> UIColor {
         let n = 12
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let cg = icon.cgImage,
@@ -678,7 +694,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             let tintOn = UserDefaults.standard.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
             let base = tintOn
-                ? (icon.map { tint(for: $0) } ?? .label)
+                ? (icon.map { tint(for: $0, name: entry.name) } ?? .label)
                 : .black
             let color = base.resolvedColor(
                 with: (controller as? UIViewController)?.traitCollection ?? .current)
