@@ -747,7 +747,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               let c = controller(of: view),
               c.responds(to: NSSelectorFromString("appSceneVC")),
               let app = c.value(forKey: "appSceneVC") as? NSObject,
-              app.responds(to: update),
               app.responds(to: NSSelectorFromString("presenter")),
               let presenter = app.value(forKey: "presenter")
                   as? NSObject,
@@ -758,7 +757,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               let settings = scene.value(forKey: "settings")
                   as? NSObject,
               settings.responds(
-                  to: NSSelectorFromString("isForeground"))
+                  to: NSSelectorFromString("isForeground")),
+              scene.responds(to: update)
         else { return }
         let pause = view.isHidden && !isPiP(c)
         guard pause || paused.contains(entry.uuid),
@@ -771,7 +771,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 $0.setValue(!pause, forKey: "foreground")
             }
         }
-        _ = app.perform(update, with: block)
+        // Write the scene directly: appSceneVC's
+        // updateSettingsWithBlock only keeps the frame on
+        // the hostingController path, dropping foreground.
+        _ = scene.perform(update, with: block)
         if pause { paused.insert(entry.uuid) }
         else { paused.remove(entry.uuid) }
     }
