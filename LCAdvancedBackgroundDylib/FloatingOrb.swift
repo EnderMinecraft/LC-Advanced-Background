@@ -74,6 +74,8 @@ final class FloatingOrb: NSObject {
             let maximized = CardSwitcher.isMaximized(view)
             if maximized, windowedUUIDs.contains(entry.uuid) {
                 view.superview?.bringSubviewToFront(view)
+                CardSwitcher.suppressRaiseUntil =
+                    Date().addingTimeInterval(1.0)
             }
             if maximized {
                 windowedUUIDs.remove(entry.uuid)
@@ -337,7 +339,8 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.8.16\n@HHYWYH"
+        logLabel.text = "v0.8.17 @HHYWYH"
+        logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size

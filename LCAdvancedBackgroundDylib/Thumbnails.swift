@@ -153,7 +153,7 @@ enum ThumbnailStore {
     }
 
     static func save(_ image: UIImage, uuid: String) {
-        guard let data = image.jpegData(compressionQuality: 0.8)
+        guard let data = image.jpegData(compressionQuality: 0.85)
         else { return }
         var targets = [ThumbnailStore.directory()]
             .compactMap { $0 }
@@ -248,7 +248,7 @@ final class ThumbnailCapture: NSObject {
         else { return }
 
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 720 / window.bounds.width
+        format.scale = 1080 / window.bounds.width
         let renderer = UIGraphicsImageRenderer(
             bounds: window.bounds, format: format)
         let image = renderer.image { _ in

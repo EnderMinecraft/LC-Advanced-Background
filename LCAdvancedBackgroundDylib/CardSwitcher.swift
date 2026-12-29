@@ -167,7 +167,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     to: viewController.view)
                 hero.frame = viewController.view.bounds
                 hero.clipsToBounds = true
+                hero.alpha = 0
                 viewController.view.addSubview(hero)
+                UIView.animate(withDuration: 0.15) {
+                    hero.alpha = 1
+                }
                 UIView.animate(
                     withDuration: 0.38, delay: 0,
                     usingSpringWithDamping: 0.9,
@@ -821,7 +825,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// view.isHidden). Keep the actual z-order, not the
     /// recency list: tapping a window raises it without
     /// updating that list.
+    static var suppressRaiseUntil = Date.distantPast
     static func raiseFloatingWindows() {
+        guard Date() >= suppressRaiseUntil else { return }
         let views = RunningApps.shared.liveEntries()
             .compactMap { $0.view }
         guard let host = views.first?.superview else { return }
@@ -1006,6 +1012,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 }, completion: { _ in
                     self.dismiss(animated: false)
                 })
+            // Cross-fade the (lower-res) hero into the real
+            // sharp app underneath during the last stretch.
+            UIView.animate(
+                withDuration: 0.18, delay: 0.2,
+                options: .allowUserInteraction) {
+                hero.alpha = 0
+            }
             return
         }
         dismiss()
@@ -1311,7 +1324,10 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                 // rebuild does not cut the animation.
                 let lock = onLock
                 let ended = onPanEnded
-                onPanEnded = { ended?(); lock?() }
+                onPanEnded = { [weak self] in
+                    self?.onPanEnded = ended
+                    ended?(); lock?()
+                }
             }
             if translation.y < -110 || velocity < -700 {
                 animateOutAndClose()
