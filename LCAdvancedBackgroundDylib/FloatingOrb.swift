@@ -338,7 +338,9 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.8.19 @HHYWYH"
+        logLabel.text = "v0.8.20 @HHYWYH"
+            + (CardSwitcher.lastThumbPixels.isEmpty
+                ? "" : " thumb " + CardSwitcher.lastThumbPixels)
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)

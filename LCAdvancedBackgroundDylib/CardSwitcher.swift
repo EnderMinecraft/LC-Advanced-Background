@@ -138,9 +138,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if !UIAccessibility.isReduceMotionEnabled {
             viewController.view.layoutIfNeeded()
             for (i, card) in cards.enumerated() {
+                // Keep the scroll-effect scale; only add a
+                // rise offset on top of it.
+                let base = card.transform
                 card.alpha = 0
-                card.transform = CGAffineTransform(
-                    translationX: 0, y: 24)
+                card.transform = base.translatedBy(x: 0, y: 24)
                 UIView.animate(
                     withDuration: 0.35,
                     delay: Double(i) * 0.04,
@@ -148,7 +150,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     initialSpringVelocity: 0,
                     options: .allowUserInteraction) {
                     card.alpha = 1
-                    card.transform = .identity
+                    card.transform = base
                 }
             }
             if let front = RunningApps.shared.liveEntries()
@@ -817,6 +819,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// shrink clears it. Card-switched full-screen apps have
     /// no pin and sit below floating windows.
     static var pinnedFrontUUID: String?
+    static var lastThumbPixels = ""
     static func raiseFloatingWindows() {
         let entries = RunningApps.shared.liveEntries()
         let views = entries.compactMap { $0.view }
@@ -1276,6 +1279,10 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.faceImageView.image = image
+                if let cg = image.cgImage {
+                    CardSwitcher.lastThumbPixels =
+                        "\(cg.width)x\(cg.height)"
+                }
                 self.faceImageView.isHidden = false
                 self.iconView.isHidden = true
                 self.nameLabel.isHidden = true
