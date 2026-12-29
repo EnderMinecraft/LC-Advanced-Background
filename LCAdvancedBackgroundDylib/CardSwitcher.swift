@@ -356,9 +356,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         scrollView.frame = CGRect(
             x: 0, y: scrollY, width: bounds.width, height: size.height)
         for (index, card) in cards.enumerated() {
-            card.frame = CGRect(
-                x: sideInset + CGFloat(index) * stride,
-                y: 0, width: size.width, height: size.height)
+            // bounds + center, never frame: setting frame on a
+            // card already scaled by updateScrollEffects makes
+            // UIKit inflate bounds to cancel the scale, so side
+            // cards looked the same size as the centered one.
+            card.bounds = CGRect(origin: .zero, size: size)
+            card.center = CGPoint(
+                x: sideInset + CGFloat(index) * stride
+                    + size.width / 2,
+                y: size.height / 2)
         }
         scrollView.contentSize = CGSize(
             width: sideInset * 2 + size.width
@@ -404,7 +410,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         var nearestDistance = CGFloat.greatestFiniteMagnitude
         for (index, card) in cards.enumerated() {
             let distance = abs(card.center.x - centerX)
-            let progress = min(distance / (card.frame.width * 0.80), 1)
+            let progress = min(distance / (card.bounds.width * 0.80), 1)
             let scale = 1 - progress * 0.04
             card.transform = CGAffineTransform(
                 scaleX: scale, y: scale)
@@ -435,7 +441,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let card = cards.first else { return }
         // Card i is centered exactly at contentOffset i*stride
         // (sideInset positions the first card in the middle).
-        let stride = card.frame.width * 0.80
+        let stride = card.bounds.width * 0.80
         let index = max(0, min(cards.count - 1,
             Int((targetContentOffset.pointee.x / stride).rounded())))
         targetContentOffset.pointee.x = CGFloat(index) * stride
@@ -1289,6 +1295,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                 if let cg = image.cgImage {
                     CardSwitcher.lastThumbPixels =
                         "\(cg.width)x\(cg.height)"
+                        + (ThumbnailStore.captureInfo(uuid: uuid)
+                            .map { " " + $0 } ?? " noinfo")
                 }
                 self.faceImageView.isHidden = false
                 self.iconView.isHidden = true
