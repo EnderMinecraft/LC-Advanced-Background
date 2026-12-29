@@ -469,30 +469,91 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let wasMax = Self.isMaximized(view)
         if wasMax, let window = view.window {
-            // originalFrame origin is proportional (upstream
-            // multiplies by screen size), size is in points.
+            // Land the upstream frame animation directly in
+            // a free cascade slot: originalFrame origin is
+            // proportional (upstream multiplies by the safe
+            // frame size), size is in points.
             let maxF = window.frame.inset(by: window.safeAreaInsets)
             let size = maxF.width > maxF.height
                 ? CGSize(width: 480, height: 364)
                 : CGSize(width: 320, height: 524)
-            let frame = CGRect(
-                x: (maxF.width - size.width) / 2 / maxF.width,
-                y: (maxF.height - size.height) / 2 / maxF.height,
-                width: size.width, height: size.height)
-            controller.setValue(NSValue(cgRect: frame),
-                                forKey: "originalFrame")
+            let slot = Self.slotFrame(
+                for: entry, size: size, window: window)
+            controller.setValue(NSValue(cgRect: CGRect(
+                x: slot.minX / maxF.width,
+                y: slot.minY / maxF.height,
+                width: size.width, height: size.height)),
+                forKey: "originalFrame")
         }
         switchTo(entry)
-        guard wasMax else {
-            _ = controller.perform(maximize)
-            Self.styleWindowBar(controller, entry: entry)
-            return
+        // Upstream maximizeWindow animates the frame and
+        // updates the guest scene settings along the way;
+        // let it run instead of hiding the jump with a fade.
+        _ = controller.perform(maximize)
+        if wasMax {
+            Self.finishShrink(controller, entry: entry)
         }
-        view.alpha = 0
-        UIView.performWithoutAnimation {
-            _ = controller.perform(maximize)
+    }
+
+    /// First free diagonal cascade slot (top-left to
+    /// bottom-right) so new windows do not stack exactly on
+    /// existing ones. Manually moved windows never relocate.
+    static func slotFrame(for entry: RunningAppEntry,
+                          size: CGSize,
+                          window: UIWindow) -> CGRect {
+        let maxF = window.frame.inset(by: window.safeAreaInsets)
+        let others = RunningApps.shared.liveEntries()
+            .compactMap { $0.view }
+            .filter {
+                $0 !== entry.view && !$0.isHidden
+                    && !isMaximized($0)
+            }
+        let frames = (0..<4).map { i in
+            CGRect(
+                x: maxF.minX
+                    + (maxF.width - size.width) * CGFloat(i) / 3,
+                y: min(maxF.minY + 40 + CGFloat(i) * 50,
+                       maxF.maxY - size.height),
+                width: size.width, height: size.height)
         }
-        Self.finishShrink(controller, entry: entry)
+        return frames.first { f in
+            !others.contains {
+                hypot($0.center.x - f.midX,
+                      $0.center.y - f.midY) < 30
+            }
+        } ?? frames[others.count % frames.count]
+    }
+
+    /// After dragging a floating window, snap it to a screen
+    /// edge when released within reach of one.
+    static func snapToEdge(_ controller: NSObject) {
+        guard let vc = controller as? UIViewController,
+              let view = vc.view, let window = view.window,
+              !isMaximized(view) else { return }
+        let safe = window.frame.inset(by: window.safeAreaInsets)
+        let threshold: CGFloat = 28
+        var frame = view.frame
+        if abs(frame.minX - safe.minX) < threshold {
+            frame.origin.x = safe.minX
+        } else if abs(frame.maxX - safe.maxX) < threshold {
+            frame.origin.x = safe.maxX - frame.width
+        }
+        if abs(frame.minY - safe.minY) < threshold {
+            frame.origin.y = safe.minY
+        } else if abs(frame.maxY - safe.maxY) < threshold {
+            frame.origin.y = safe.maxY - frame.height
+        }
+        guard frame != view.frame else { return }
+        UIView.animate(
+            withDuration: 0.25, delay: 0,
+            usingSpringWithDamping: 0.85,
+            initialSpringVelocity: 0,
+            options: .allowUserInteraction,
+            animations: { view.frame = frame },
+            completion: { _ in
+                _ = controller.perform(NSSelectorFromString(
+                    "updateOriginalFrame"))
+            })
     }
 
     /// Re-apply window bar styling to all windowed apps
@@ -619,81 +680,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                              tries: tries - 1)
                 return
             }
-            if !isMaximized(view), let window = view.window,
-               let original = (controller.value(
-                   forKey: "originalFrame") as? NSValue)?
-                   .cgRectValue {
-                let maxF = window.frame.inset(
-                    by: window.safeAreaInsets)
-                // Pick the first free slot (center, edges,
-                // corners) so new windows do not stack exactly
-                // on top of existing ones. Manually moved
-                // windows are never relocated.
-                let others = RunningApps.shared.liveEntries()
-                    .compactMap { $0.view }
-                    .filter {
-                        $0 !== view && !$0.isHidden
-                            && !isMaximized($0)
-                    }
-                // Diagonal cascade top-left to bottom-right;
-                // phone width only fits four steps before
-                // cycling back to stacking.
-                let frames = (0..<4).map { i in
-                    CGRect(
-                        x: maxF.minX
-                            + (maxF.width - original.width)
-                                * CGFloat(i) / 3,
-                        y: min(maxF.minY + 40 + CGFloat(i) * 50,
-                               maxF.maxY - original.height),
-                        width: original.width,
-                        height: original.height)
-                }
-                let target = frames.first { f in
-                    !others.contains {
-                        hypot($0.center.x - f.midX,
-                              $0.center.y - f.midY) < 30
-                    }
-                } ?? frames[others.count % frames.count]
-                UIView.performWithoutAnimation {
-                    view.frame = target
-                    controller.setValue(
-                        NSValue(cgRect: CGRect(
-                            x: (target.minX - maxF.minX)
-                                / maxF.width,
-                            y: (target.minY - maxF.minY)
-                                / maxF.height,
-                            width: target.width,
-                            height: target.height)),
-                        forKey: "originalFrame")
-                    _ = controller.perform(NSSelectorFromString(
-                        "updateVerticalConstraints"))
-                    view.layoutIfNeeded()
-                }
-            }
-            // switchTo raised old floating windows above this
-            // one while it was still full-screen; now that it
-            // is windowed, put it back on top.
-            if !isMaximized(view) {
-                view.superview?.bringSubviewToFront(view)
-                // Style while still transparent so the bar is
-                // already in place when the window fades in,
-                // instead of sliding down afterwards.
-                UIView.performWithoutAnimation {
-                    styleWindowBar(controller, entry: entry)
-                }
-            }
-            let bar = controller.value(forKey: "navigationBar")
-                as? UIView
-            if !isMaximized(view) { bar?.alpha = 0 }
-            UIView.animate(withDuration: 0.18, animations: {
-                view.alpha = 1
-                bar?.alpha = 1
-            }, completion: { _ in
-                bar?.alpha = 1
-                if !isMaximized(view), view.window != nil {
-                    styleWindowBar(controller, entry: entry)
-                }
-            })
+            guard !isMaximized(view) else { return }
+            // The frame animation already landed in its slot;
+            // only settle z-order and the bar. switchTo kept
+            // old floating windows above this one while it
+            // was still full-screen.
+            view.superview?.bringSubviewToFront(view)
+            _ = controller.perform(NSSelectorFromString(
+                "updateVerticalConstraints"))
+            styleWindowBar(controller, entry: entry)
         }
     }
 

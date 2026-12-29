@@ -202,6 +202,7 @@ final class EdgeDockAutoCollapse: NSObject {
         CloseHook.manager = manager
         CloseHook.install()
         BarHook.install()
+        SnapHook.install()
         FloatingOrb.shared.start(manager: manager)
     }
 
@@ -481,6 +482,40 @@ enum BarHook {
         let block: @convention(block) (AnyObject) -> Void = { me in
             UIView.performWithoutAnimation {
                 original(me, sel)
+            }
+        }
+        method_setImplementation(
+            m, imp_implementationWithBlock(block))
+    }
+}
+
+
+/// Edge snap: after upstream's drag handling, when the pan
+/// ends near a screen edge, settle the window against it.
+enum SnapHook {
+    private static var installed = false
+
+    static func install() {
+        let sel = NSSelectorFromString("moveWindow:")
+        guard !installed,
+              let cls = NSClassFromString(
+                "DecoratedAppSceneViewController"),
+              let m = class_getInstanceMethod(cls, sel) else {
+            NSLog("[LCAB] SnapHook skipped")
+            return
+        }
+        installed = true
+        typealias Fn = @convention(c)
+            (AnyObject, Selector, AnyObject) -> Void
+        let original = unsafeBitCast(
+            method_getImplementation(m), to: Fn.self)
+        let block: @convention(block)
+            (AnyObject, AnyObject) -> Void = { me, gesture in
+            original(me, sel, gesture)
+            if let pan = gesture as? UIPanGestureRecognizer,
+               pan.state == .ended,
+               let controller = me as? NSObject {
+                CardSwitcher.snapToEdge(controller)
             }
         }
         method_setImplementation(
