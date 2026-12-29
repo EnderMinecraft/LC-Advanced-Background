@@ -309,7 +309,7 @@ final class ThumbnailCapture: NSObject {
         formatter.dateFormat = "HH:mm:ss"
         ThumbnailStore.writeInfo(
             uuid: uuid,
-            info: "guest v0.8.23 launched "
+            info: "guest v0.8.24 launched "
                 + formatter.string(from: Date()))
 
         for name in [UIApplication.willResignActiveNotification,

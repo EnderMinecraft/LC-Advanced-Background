@@ -72,9 +72,21 @@ final class FloatingOrb: NSObject {
             guard let view = entry.view, !view.isHidden
             else { continue }
             let maximized = CardSwitcher.isMaximized(view)
-            if maximized, windowedUUIDs.contains(entry.uuid) {
+            // A card switch to a full-screen app is not a
+            // maximize from its own window bar; pinning it
+            // here would cover floating windows and force a
+            // re-raise (visible guest redraw) right after.
+            let justCardSwitched =
+                CardSwitcher.lastCardSwitchUUID == entry.uuid
+                && (CardSwitcher.lastCardSwitchAt.map {
+                    Date().timeIntervalSince($0) < 1.5
+                } ?? false)
+            if maximized, windowedUUIDs.contains(entry.uuid),
+               !justCardSwitched {
                 view.superview?.bringSubviewToFront(view)
                 CardSwitcher.pinnedFrontUUID = entry.uuid
+                CardSwitcher.lastZAction =
+                    "tickpin " + CardSwitcher.timeStamp()
             }
             if maximized {
                 windowedUUIDs.remove(entry.uuid)
@@ -338,11 +350,13 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.8.23 @HHYWYH"
+        logLabel.text = "v0.8.24 @HHYWYH"
             + (CardSwitcher.mirrorStatus.isEmpty
                 ? "" : " " + CardSwitcher.mirrorStatus)
             + (CardSwitcher.lastThumbPixels.isEmpty
                 ? "" : " thumb " + CardSwitcher.lastThumbPixels)
+            + (CardSwitcher.lastZAction.isEmpty
+                ? "" : " z " + CardSwitcher.lastZAction)
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)

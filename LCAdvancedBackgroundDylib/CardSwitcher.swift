@@ -834,6 +834,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     static var pinnedFrontUUID: String?
     static var lastThumbPixels = ""
     static var mirrorStatus = ""
+    static var lastCardSwitchUUID: String?
+    static var lastCardSwitchAt: Date?
+    static var lastZAction = ""
+    static func timeStamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: Date())
+    }
+
     static func raiseFloatingWindows() {
         let entries = RunningApps.shared.liveEntries()
         let views = entries.compactMap { $0.view }
@@ -853,6 +863,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             UIView.performWithoutAnimation {
                 floating.forEach { host.bringSubviewToFront($0) }
             }
+            lastZAction = "raise " + Self.timeStamp()
         }
         if let pin = pinnedFrontUUID {
             if let entry = entries.first(where: { $0.uuid == pin }),
@@ -862,6 +873,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     UIView.performWithoutAnimation {
                         host.bringSubviewToFront(view)
                     }
+                    lastZAction = "pin " + Self.timeStamp()
                 }
             } else {
                 pinnedFrontUUID = nil
@@ -954,6 +966,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private func switchTo(_ entry: RunningAppEntry,
                           hero: Bool = false) {
         Self.pinnedFrontUUID = nil
+        Self.lastCardSwitchUUID = entry.uuid
+        Self.lastCardSwitchAt = Date()
         Self.switchCount += 1
         let generation = Self.switchCount
         Self.barRetry[entry.uuid] = nil
@@ -1025,7 +1039,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             hero.layer.cornerRadius = 28
             hero.clipsToBounds = true
             root.addSubview(hero)
-            isOpen = false
+            // Keep isOpen true until the hero completes:
+            // clearing it here lets the strip's 0.3s tick
+            // run raise/bar/foreground sync mid-animation,
+            // which re-activates floating guests and makes
+            // their content refresh bottom-up after reveal.
+            // dismiss() in the completion clears it.
             UIView.animate(
                 withDuration: 0.38, delay: 0,
                 usingSpringWithDamping: 0.9,
