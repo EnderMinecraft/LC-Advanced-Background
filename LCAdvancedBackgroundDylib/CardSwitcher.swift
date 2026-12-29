@@ -825,11 +825,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// view.isHidden). Keep the actual z-order, not the
     /// recency list: tapping a window raises it without
     /// updating that list.
-    static var suppressRaiseUntil = Date.distantPast
+    /// App maximized from its own window bar: stays above
+    /// floating windows until a card switch, minimize, or
+    /// shrink clears it. Card-switched full-screen apps have
+    /// no pin and sit below floating windows.
+    static var pinnedFrontUUID: String?
     static func raiseFloatingWindows() {
-        guard Date() >= suppressRaiseUntil else { return }
-        let views = RunningApps.shared.liveEntries()
-            .compactMap { $0.view }
+        let entries = RunningApps.shared.liveEntries()
+        let views = entries.compactMap { $0.view }
         guard let host = views.first?.superview else { return }
         func visible(_ v: UIView) -> Bool {
             views.contains(v) && !v.isHidden && v.alpha > 0.1
@@ -837,12 +840,23 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let floating = host.subviews.filter {
             visible($0) && !isMaximized($0)
         }
-        guard let lowest = floating.first,
-              let i = host.subviews.firstIndex(of: lowest),
-              host.subviews.dropFirst(i + 1)
-                .contains(where: { visible($0) && isMaximized($0) })
-        else { return }
-        floating.forEach { host.bringSubviewToFront($0) }
+        if let lowest = floating.first,
+           let i = host.subviews.firstIndex(of: lowest),
+           host.subviews.dropFirst(i + 1)
+            .contains(where: { visible($0) && isMaximized($0) }) {
+            floating.forEach { host.bringSubviewToFront($0) }
+        }
+        if let pin = pinnedFrontUUID {
+            if let entry = entries.first(where: { $0.uuid == pin }),
+               let view = entry.view, visible(view),
+               isMaximized(view) {
+                if host.subviews.last !== view {
+                    host.bringSubviewToFront(view)
+                }
+            } else {
+                pinnedFrontUUID = nil
+            }
+        }
     }
 
     /// Switching back to a PiP app: stop PiP first, otherwise
@@ -929,6 +943,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     private func switchTo(_ entry: RunningAppEntry,
                           hero: Bool = false) {
+        Self.pinnedFrontUUID = nil
         Self.switchCount += 1
         let generation = Self.switchCount
         Self.barRetry[entry.uuid] = nil
@@ -1090,7 +1105,23 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 if Self.locked.isEmpty {
                     self.dismiss(animated: false)
                 } else {
-                    self.rebuildCards()
+                    // Keep locked cards as-is (no rebuild, so
+                    // their size/scale does not jump); just
+                    // drop cleared cards and re-layout.
+                    for card in targets {
+                        card.removeFromSuperview()
+                    }
+                    self.cards.removeAll {
+                        !Self.locked.contains($0.entryUUID)
+                    }
+                    self.entries = RunningApps.shared
+                        .liveEntries()
+                    if let bounds = self.rootViewController?
+                        .view.bounds {
+                        self.layout(bounds: bounds)
+                    }
+                    self.scrollView?.contentOffset = .zero
+                    self.updateScrollEffects()
                 }
             }
         })

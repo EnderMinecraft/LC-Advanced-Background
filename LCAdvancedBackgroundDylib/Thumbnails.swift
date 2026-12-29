@@ -248,7 +248,7 @@ final class ThumbnailCapture: NSObject {
         else { return }
 
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1080 / window.bounds.width
+        format.scale = window.screen.scale
         let renderer = UIGraphicsImageRenderer(
             bounds: window.bounds, format: format)
         let image = renderer.image { _ in
