@@ -79,18 +79,24 @@ final class FloatingOrb: NSObject {
             let justCardSwitched =
                 CardSwitcher.lastCardSwitchUUID == entry.uuid
                 && (CardSwitcher.lastCardSwitchAt.map {
-                    Date().timeIntervalSince($0) < 1.5
+                    Date().timeIntervalSince($0) < 3
                 } ?? false)
+            // Only a window that was visibly floating on a
+            // previous tick, maximized while the switcher is
+            // closed, counts as a bar maximize worth pinning.
             if maximized, windowedUUIDs.contains(entry.uuid),
-               !justCardSwitched {
+               !justCardSwitched, !CardSwitcher.shared.isOpen {
                 view.superview?.bringSubviewToFront(view)
                 CardSwitcher.pinnedFrontUUID = entry.uuid
                 CardSwitcher.lastZAction =
-                    "tickpin " + CardSwitcher.timeStamp()
+                    "tickpin " + entry.name + " "
+                    + CardSwitcher.timeStamp()
             }
             if maximized {
                 windowedUUIDs.remove(entry.uuid)
-            } else {
+                CardSwitcher.clearBarVerified(entry.uuid)
+            } else if !CardSwitcher.shared.isOpen,
+                      view.alpha > 0.1 {
                 windowedUUIDs.insert(entry.uuid)
             }
         }
@@ -350,7 +356,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.8.24 @HHYWYH"
+        logLabel.text = "v0.8.25 @HHYWYH"
             + (CardSwitcher.mirrorStatus.isEmpty
                 ? "" : " " + CardSwitcher.mirrorStatus)
             + (CardSwitcher.lastThumbPixels.isEmpty

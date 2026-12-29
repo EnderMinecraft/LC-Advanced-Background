@@ -510,6 +510,23 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// before isMaximized flipped at animation end; repair
     /// it on the strip's refresh tick. Also styles windows
     /// opened without default-maximize.
+    private static var barVerified = Set<String>()
+
+    static func clearBarVerified(_ uuid: String) {
+        barVerified.remove(uuid)
+    }
+
+    /// Style a window's bar as soon as it exists (registration,
+    /// shrink) instead of waiting for the strip tick; with
+    /// several floating windows the tick queue made bars
+    /// appear noticeably late.
+    static func styleBarNow(_ entry: RunningAppEntry) {
+        guard let view = entry.view,
+              let controller = controller(of: view)
+        else { return }
+        styleWindowBar(controller, entry: entry)
+    }
+
     static func syncWindowBar(_ entry: RunningAppEntry) {
         guard let view = entry.view, !view.isHidden,
               view.alpha > 0.99, !isMaximized(view),
@@ -517,9 +534,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               let bar = controller.value(forKey: "navigationBar")
                   as? UINavigationBar
         else { return }
+        // Verified bars need no per-tick layout checks; the
+        // checks themselves (layoutIfNeeded, restyle) can
+        // re-layout the guest scene and redraw it.
+        if barVerified.contains(entry.uuid),
+           !bar.isHidden, bar.frame.height >= 1 {
+            return
+        }
         if bar.isHidden || bar.frame.height < 1 {
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
+            lastZAction = "bar " + entry.name + " " + timeStamp()
             styleWindowBar(controller, entry: entry)
         } else {
             let nav = controller.value(forKey: "navigationItem")
@@ -564,6 +589,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 styleWindowBar(controller, entry: entry)
             } else {
                 barRetry[entry.uuid] = nil
+                barVerified.insert(entry.uuid)
             }
         }
     }
@@ -863,7 +889,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             UIView.performWithoutAnimation {
                 floating.forEach { host.bringSubviewToFront($0) }
             }
-            lastZAction = "raise " + Self.timeStamp()
+            let names = entries
+                .filter { $0.view.map(floating.contains) ?? false }
+                .map(\.name).joined(separator: ",")
+            lastZAction = "raise " + names + " " + Self.timeStamp()
         }
         if let pin = pinnedFrontUUID {
             if let entry = entries.first(where: { $0.uuid == pin }),
@@ -873,7 +902,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     UIView.performWithoutAnimation {
                         host.bringSubviewToFront(view)
                     }
-                    lastZAction = "pin " + Self.timeStamp()
+                    lastZAction = "pin " + entry.name + " "
+                        + Self.timeStamp()
                 }
             } else {
                 pinnedFrontUUID = nil
@@ -935,6 +965,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // updateSettingsWithBlock only keeps the frame on
         // the hostingController path, dropping foreground.
         _ = scene.perform(update, with: block)
+        Self.lastZAction = (pause ? "fgpause " : "fgresume ")
+            + entry.name + " " + Self.timeStamp()
         if pause { paused.insert(entry.uuid) }
         else { paused.remove(entry.uuid) }
     }

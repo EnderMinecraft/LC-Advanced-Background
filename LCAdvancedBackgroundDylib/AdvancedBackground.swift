@@ -378,6 +378,10 @@ final class EdgeDockHook: NSObject {
         // frame for this app is already the collapsed button.
         manager.setValue(true, forKey: "isCollapsed")
         callOriginalAdd(manager, appName, appUUID, view)
+        if let entry = RunningApps.shared.liveEntries()
+            .first(where: { $0.uuid == appUUID }) {
+            CardSwitcher.styleBarNow(entry)
+        }
         EdgeDockAutoCollapse.collapse(manager)
     }
 
