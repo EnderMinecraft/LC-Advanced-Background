@@ -11,7 +11,7 @@
 
 [简体中文](#lc高级后台) | [English](#lc-advanced-background-english)
 
-<img src="docs/switcher.gif" width="300" alt="卡片切换器演示">
+<img src="docs/lock-clear.gif" width="300" alt="卡片切换器演示">
 
 </div>
 
@@ -31,9 +31,9 @@
 
 | 卡片切换器 | 小窗 |
 | --- | --- |
-| <img src="docs/switcher.gif" width="240" alt="卡片切换器"> | <img src="docs/window.gif" width="240" alt="小窗拖动吸附与缩放"> |
+| <img src="docs/lock-clear.gif" width="240" alt="卡片切换器"> | <img src="docs/window.gif" width="240" alt="小窗拖动吸附与缩放"> |
 | **锁定与清理** | **细条设置** |
-| <img src="docs/lock-clear.gif" width="240" alt="下拉锁定与清理全部"> | <img src="docs/strip-settings.gif" width="240" alt="细条设置面板"> |
+| <img src="docs/switcher.gif" width="240" alt="下拉锁定与清理全部"> | <img src="docs/strip-settings.gif" width="240" alt="细条设置面板"> |
 
 ## 安装
 
@@ -73,9 +73,9 @@ Also by the same author: [Sources+](https://github.com/HHYWYH/LC-SourcesPlus).
 
 | Card switcher | Floating window |
 | --- | --- |
-| <img src="docs/switcher.gif" width="240" alt="Card switcher"> | <img src="docs/window.gif" width="240" alt="Floating window drag, snap and resize"> |
+| <img src="docs/lock-clear.gif" width="240" alt="Card switcher"> | <img src="docs/window.gif" width="240" alt="Floating window drag, snap and resize"> |
 | **Lock & clear** | **Strip settings** |
-| <img src="docs/lock-clear.gif" width="240" alt="Pull-down lock and clear all"> | <img src="docs/strip-settings.gif" width="240" alt="Strip settings panel"> |
+| <img src="docs/switcher.gif" width="240" alt="Pull-down lock and clear all"> | <img src="docs/strip-settings.gif" width="240" alt="Strip settings panel"> |
 
 ## Install
 
