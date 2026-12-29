@@ -25,6 +25,59 @@ import UIKit
 // Multitask guests only capture thumbnails; classic guests
 // return immediately.
 
+@_silgen_name("LCEdgeDockSelfPath")
+private func lcEdgeDockSelfPath() -> UnsafePointer<CChar>?
+
+/// Copy this dylib next to UIAddOns into Tweaks/global (and
+/// the app-group equivalent for shared apps) so guest
+/// processes load it for thumbnail capture. Guests never
+/// load UIAddOns; without the mirror, capture code silently
+/// never runs and card thumbnails stay stale.
+private func mirrorToGlobalTweaks(selfPath: String) {
+    guard !selfPath.isEmpty else {
+        CardSwitcher.mirrorStatus = "mirror nopath"
+        return
+    }
+    let source = URL(fileURLWithPath: selfPath)
+    var destinations: [URL] = []
+    if selfPath.contains("/UIAddOns/") {
+        destinations.append(URL(fileURLWithPath:
+            selfPath.replacingOccurrences(
+                of: "/UIAddOns/", with: "/global/")))
+    }
+    if let group = ThumbnailStore.appGroupPath() {
+        destinations.append(group.appendingPathComponent(
+            "LiveContainer/Tweaks/global/"
+                + source.lastPathComponent))
+    }
+    guard let sourceData = try? Data(contentsOf: source)
+    else {
+        CardSwitcher.mirrorStatus = "mirror unreadable"
+        return
+    }
+    var results: [String] = []
+    for destination in destinations
+    where destination.path != selfPath {
+        if let existing = try? Data(contentsOf: destination),
+           existing == sourceData {
+            results.append("same")
+            continue
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try sourceData.write(to: destination,
+                                 options: .atomic)
+            results.append("ok")
+        } catch {
+            results.append("fail")
+        }
+    }
+    CardSwitcher.mirrorStatus =
+        "mirror " + results.joined(separator: ",")
+}
+
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
@@ -43,11 +96,22 @@ public func lcEdgeDockStart() {
         let isGuest = !bundleID.lowercased()
             .contains("livecontainer")
             || home.contains("/LiveContainer/Data/")
+        let selfPath = lcEdgeDockSelfPath()
+            .map { String(cString: $0) } ?? ""
         if isGuest {
             // Multitask guest: snapshot our own window for the
-            // host-side card switcher, nothing else.
-        ThumbnailCapture.shared.start()
+            // host-side card switcher, nothing else. Guests
+            // only load Tweaks/global, never UIAddOns, so this
+            // runs from the mirrored copy.
+            ThumbnailCapture.shared.start()
+        } else if selfPath.contains("/Tweaks/global/") {
+            // Mirrored copy loaded into the host as a global
+            // tweak: stay inert. The UIAddOns copy is the host
+            // instance, always the freshly installed version,
+            // so updates need one LC restart, not two.
+            return
         } else {
+            mirrorToGlobalTweaks(selfPath: selfPath)
             EdgeDockAutoCollapse.shared.start()
         }
     }

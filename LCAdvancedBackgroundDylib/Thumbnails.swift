@@ -181,6 +181,30 @@ enum ThumbnailStore {
         }
     }
 
+    /// Write the diagnostic sidecar without an image, so the
+    /// host can tell a guest launched this version even if
+    /// capture later fails or is guarded out.
+    static func writeInfo(uuid: String, info: String) {
+        var targets = [ThumbnailStore.directory()]
+            .compactMap { $0 }
+        if let home = ProcessInfo.processInfo
+            .environment["HOME"] {
+            targets.append(URL(fileURLWithPath: home)
+                .appendingPathComponent("Documents"))
+        }
+        for dir in targets {
+            do {
+                try FileManager.default.createDirectory(
+                    at: dir, withIntermediateDirectories: true)
+                try info.write(
+                    to: dir.appendingPathComponent(
+                        "\(uuid.uppercased())-v2.txt"),
+                    atomically: true, encoding: .utf8)
+                return
+            } catch { continue }
+        }
+    }
+
     static func save(_ image: UIImage, uuid: String,
                      info: String) {
         guard let data = image.jpegData(compressionQuality: 0.85)
@@ -280,6 +304,14 @@ final class ThumbnailCapture: NSObject {
         // thumbnail without needing a strip tap while it is
         // frontmost. Both notifications fire for one exit;
         // capture() throttles the duplicate.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss"
+        ThumbnailStore.writeInfo(
+            uuid: uuid,
+            info: "guest v0.8.23 launched "
+                + formatter.string(from: Date()))
+
         for name in [UIApplication.willResignActiveNotification,
                      UIScene.willDeactivateNotification] {
             NotificationCenter.default.addObserver(

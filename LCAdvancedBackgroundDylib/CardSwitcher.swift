@@ -833,6 +833,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// no pin and sit below floating windows.
     static var pinnedFrontUUID: String?
     static var lastThumbPixels = ""
+    static var mirrorStatus = ""
     static func raiseFloatingWindows() {
         let entries = RunningApps.shared.liveEntries()
         let views = entries.compactMap { $0.view }
@@ -847,14 +848,20 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
            let i = host.subviews.firstIndex(of: lowest),
            host.subviews.dropFirst(i + 1)
             .contains(where: { visible($0) && isMaximized($0) }) {
-            floating.forEach { host.bringSubviewToFront($0) }
+            // No implicit animation: a tick-time raise must
+            // not slide the floating window up visibly.
+            UIView.performWithoutAnimation {
+                floating.forEach { host.bringSubviewToFront($0) }
+            }
         }
         if let pin = pinnedFrontUUID {
             if let entry = entries.first(where: { $0.uuid == pin }),
                let view = entry.view, visible(view),
                isMaximized(view) {
                 if host.subviews.last !== view {
-                    host.bringSubviewToFront(view)
+                    UIView.performWithoutAnimation {
+                        host.bringSubviewToFront(view)
+                    }
                 }
             } else {
                 pinnedFrontUUID = nil
@@ -973,13 +980,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         && !Self.isMaximized($0)
                         && $0.superview === superview
                 }
-            if let lowest = floating.min(by: {
-                superview.subviews.firstIndex(of: $0) ?? 0
-                    < superview.subviews.firstIndex(of: $1) ?? 0
-            }) {
-                superview.insertSubview(view, belowSubview: lowest)
-            } else {
-                superview.bringSubviewToFront(view)
+            UIView.performWithoutAnimation {
+                if let lowest = floating.min(by: {
+                    superview.subviews.firstIndex(of: $0) ?? 0
+                        < superview.subviews.firstIndex(of: $1) ?? 0
+                }) {
+                    superview.insertSubview(
+                        view, belowSubview: lowest)
+                } else {
+                    superview.bringSubviewToFront(view)
+                }
             }
         } else {
             view.superview?.bringSubviewToFront(view)
@@ -1028,6 +1038,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         sub.alpha = 0
                     }
                 }, completion: { _ in
+                    // Settle floating windows on top before
+                    // the switcher goes away, instead of the
+                    // 0.3s tick raising them visibly after.
+                    Self.raiseFloatingWindows()
                     self.dismiss(animated: false)
                 })
             // Cross-fade the (lower-res) hero into the real
