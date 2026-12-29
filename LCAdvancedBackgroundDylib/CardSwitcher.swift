@@ -129,6 +129,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             self.cards.forEach { $0.reloadThumbnail() }
         }
         window.isHidden = false
+        // Layout with real bounds, then apply the scroll-effect
+        // scales before the first frame: rebuildCards ran
+        // before the window was shown, when bounds were still
+        // zero and every card got the side scale, so cards
+        // looked equal-sized until the first swipe.
+        viewController.view.layoutIfNeeded()
+        updateScrollEffects()
         viewController.view.alpha = 0
         UIView.animate(withDuration: 0.25) {
             viewController.view.alpha = 1

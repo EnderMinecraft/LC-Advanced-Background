@@ -208,6 +208,7 @@ final class ThumbnailCapture: NSObject {
 
     private var started = false
     private var uuid: String?
+    private var lastCaptureAt: Date?
 
     private override init() { super.init() }
 
@@ -233,6 +234,23 @@ final class ThumbnailCapture: NSObject {
             "\(ThumbnailStore.captureNotification)"
                 + ".\(uuid.uppercased())" as CFString,
             nil, .deliverImmediately)
+
+        // Also capture as this guest leaves the foreground, so
+        // every app that has been visited once keeps a fresh
+        // thumbnail without needing a strip tap while it is
+        // frontmost. Both notifications fire for one exit;
+        // capture() throttles the duplicate.
+        for name in [UIApplication.willResignActiveNotification,
+                     UIScene.willDeactivateNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(captureFromNotification),
+                name: name, object: nil)
+        }
+    }
+
+    @objc private func captureFromNotification() {
+        capture()
     }
 
     func capture() {
@@ -247,8 +265,31 @@ final class ThumbnailCapture: NSObject {
               window.bounds.width > 0
         else { return }
 
+        // willResignActive + willDeactivate (and a strip tap
+        // right before them) describe one exit; capture once.
+        if let last = lastCaptureAt,
+           Date().timeIntervalSince(last) < 1.5 { return }
+
+        // Only full-screen captures: a windowed-mode frame has
+        // the wrong aspect and would spoil the card. The guest
+        // screen bounds may not match the window's, so accept
+        // either near-full screen coverage or a phone-like
+        // full-screen ratio.
+        let screen = window.screen.bounds
+        let coversScreen =
+            window.bounds.width >= screen.width * 0.9
+            && window.bounds.height >= screen.height * 0.9
+        let phoneRatio = window.bounds.height
+            / max(window.bounds.width, 1) > 1.9
+        guard coversScreen || phoneRatio else { return }
+        lastCaptureAt = Date()
+
         let format = UIGraphicsImageRendererFormat()
-        format.scale = window.screen.scale
+        // The guest screen reports scale 1 (thumbnails came
+        // out 360x783 and blurred when upscaled into cards),
+        // so render up to 3x, capped near 1200px wide.
+        format.scale = max(window.screen.scale,
+                           min(3, 1200 / window.bounds.width))
         let renderer = UIGraphicsImageRenderer(
             bounds: window.bounds, format: format)
         let image = renderer.image { _ in
