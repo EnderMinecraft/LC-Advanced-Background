@@ -520,10 +520,25 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// shrink) instead of waiting for the strip tick; with
     /// several floating windows the tick queue made bars
     /// appear noticeably late.
+    private static var kvoKey: UInt8 = 0
+
     static func styleBarNow(_ entry: RunningAppEntry) {
         guard let view = entry.view,
               let controller = controller(of: view)
         else { return }
+        // Shrinking flips isMaximized in the animation
+        // completion and upstream never refreshes the bar
+        // then; react the moment it flips instead of waiting
+        // for the strip tick.
+        if objc_getAssociatedObject(controller, &kvoKey) == nil {
+            objc_setAssociatedObject(
+                controller, &kvoKey, true,
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            controller.addObserver(
+                MaximizedObserver.shared,
+                forKeyPath: "isMaximized",
+                options: [.new], context: nil)
+        }
         styleWindowBar(controller, entry: entry)
     }
 
@@ -881,18 +896,27 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             visible($0) && !isMaximized($0)
         }
         if let lowest = floating.first,
-           let i = host.subviews.firstIndex(of: lowest),
-           host.subviews.dropFirst(i + 1)
-            .contains(where: { visible($0) && isMaximized($0) }) {
-            // No implicit animation: a tick-time raise must
-            // not slide the floating window up visibly.
-            UIView.performWithoutAnimation {
-                floating.forEach { host.bringSubviewToFront($0) }
+           let i = host.subviews.firstIndex(of: lowest) {
+            let covering = host.subviews.dropFirst(i + 1)
+                .filter { visible($0) && isMaximized($0) }
+            if !covering.isEmpty {
+                // Move the covering full-screen views below
+                // the floating windows instead of raising the
+                // floating ones: reordering a floating guest
+                // makes its content redraw bottom-up, while
+                // the full-screen app absorbing the reorder
+                // is barely noticeable.
+                UIView.performWithoutAnimation {
+                    covering.forEach {
+                        host.insertSubview($0, belowSubview: lowest)
+                    }
+                }
+                let names = entries
+                    .filter { $0.view.map(covering.contains) ?? false }
+                    .map(\.name).joined(separator: ",")
+                lastZAction = "lower " + names + " "
+                    + Self.timeStamp()
             }
-            let names = entries
-                .filter { $0.view.map(floating.contains) ?? false }
-                .map(\.name).joined(separator: ",")
-            lastZAction = "raise " + names + " " + Self.timeStamp()
         }
         if let pin = pinnedFrontUUID {
             if let entry = entries.first(where: { $0.uuid == pin }),
@@ -1482,5 +1506,35 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         let velocity = pan.velocity(in: superview)
         // Vertical drags belong to the card; horizontal to scrolling.
         return abs(velocity.y) > abs(velocity.x)
+    }
+}
+
+
+/// Watches decorated controllers' isMaximized so a window
+/// bar appears the moment an app shrinks to a window.
+final class MaximizedObserver: NSObject {
+    static let shared = MaximizedObserver()
+
+    override func observeValue(
+        forKeyPath keyPath: String?, of object: Any?,
+        change: [NSKeyValueChangeKey: Any]?,
+        context: UnsafeMutableRawPointer?) {
+        guard keyPath == "isMaximized",
+              let controller = object as? NSObject,
+              (change?[.newKey] as? Bool) == false
+        else { return }
+        DispatchQueue.main.async {
+            guard let entry = RunningApps.shared.liveEntries()
+                .first(where: {
+                    CardSwitcher.controller(of: $0.view)
+                        === controller
+                }) else { return }
+            _ = controller.perform(NSSelectorFromString(
+                "updateVerticalConstraints"))
+            CardSwitcher.styleBarNow(entry)
+            CardSwitcher.lastZAction =
+                "bar-now " + entry.name + " "
+                + CardSwitcher.timeStamp()
+        }
     }
 }

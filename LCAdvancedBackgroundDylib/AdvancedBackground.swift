@@ -201,6 +201,7 @@ final class EdgeDockAutoCollapse: NSObject {
         Self.installHooks(on: type(of: manager))
         CloseHook.manager = manager
         CloseHook.install()
+        BarHook.install()
         FloatingOrb.shared.start(manager: manager)
     }
 
@@ -450,6 +451,37 @@ enum CloseHook {
             c.view.removeFromSuperview()
             ThumbnailStore.delete(uuid: uuid)
             SwitcherCardView.snapshots[uuid] = nil
+        }
+        method_setImplementation(
+            m, imp_implementationWithBlock(block))
+    }
+}
+
+
+/// Upstream updateVerticalConstraints animates the window
+/// bar height over 0.3s; shrinking to a window never calls
+/// it, so the bar only appears when our tick calls it --
+/// delayed and sliding down. Run it without animation.
+enum BarHook {
+    private static var installed = false
+
+    static func install() {
+        let sel = NSSelectorFromString("updateVerticalConstraints")
+        guard !installed,
+              let cls = NSClassFromString(
+                "DecoratedAppSceneViewController"),
+              let m = class_getInstanceMethod(cls, sel) else {
+            NSLog("[LCAB] BarHook skipped")
+            return
+        }
+        installed = true
+        typealias Fn = @convention(c) (AnyObject, Selector) -> Void
+        let original = unsafeBitCast(
+            method_getImplementation(m), to: Fn.self)
+        let block: @convention(block) (AnyObject) -> Void = { me in
+            UIView.performWithoutAnimation {
+                original(me, sel)
+            }
         }
         method_setImplementation(
             m, imp_implementationWithBlock(block))
