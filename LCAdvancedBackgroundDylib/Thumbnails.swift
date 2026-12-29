@@ -33,10 +33,6 @@ enum ThumbnailStore {
             "LiveContainer/LCAdvancedBackground/thumbs", isDirectory: true)
     }
 
-    static func fileURL(uuid: String) -> URL? {
-        directory()?.appendingPathComponent(
-            "\(uuid.uppercased()).jpg")
-    }
 
     /// Every plausible shared location; guest writes to all it
     /// can, host reads from whichever has the file. Path
@@ -224,6 +220,7 @@ enum ThumbnailStore {
                     to: dir.appendingPathComponent(
                         "\(uuid.uppercased())-v2.jpg"),
                     options: .atomic)
+                /* diagnostics: capture sidecar
                 let formatter = DateFormatter()
                 formatter.locale = Locale(
                     identifier: "en_US_POSIX")
@@ -234,6 +231,8 @@ enum ThumbnailStore {
                     to: dir.appendingPathComponent(
                         "\(uuid.uppercased())-v2.txt"),
                     atomically: true, encoding: .utf8)
+                */
+                _ = info
                 return
             } catch { continue }
         }
@@ -304,13 +303,16 @@ final class ThumbnailCapture: NSObject {
         // thumbnail without needing a strip tap while it is
         // frontmost. Both notifications fire for one exit;
         // capture() throttles the duplicate.
+        /* diagnostics: guest launch marker
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "HH:mm:ss"
         ThumbnailStore.writeInfo(
             uuid: uuid,
-            info: "guest v0.8.28 launched "
+            info: "guest v0.9.0 launched "
                 + formatter.string(from: Date()))
+
+        */
 
         for name in [UIApplication.willResignActiveNotification,
                      UIScene.willDeactivateNotification] {

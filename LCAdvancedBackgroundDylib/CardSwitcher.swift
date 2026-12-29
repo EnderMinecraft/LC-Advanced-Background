@@ -1,9 +1,8 @@
 import UIKit
 
-/// System-language localization: Chinese when the preferred
-/// language is Chinese, English otherwise.
-/// Ring buffer of diagnostic lines, shown at the bottom of
-/// the strip settings panel (no Console access on iPhone).
+/// Ring buffer of diagnostic lines (no Console access on
+/// iPhone). Calls are commented out in release builds;
+/// uncomment them to debug.
 enum LCABLog {
     private(set) static var lines: [String] = []
     static func add(_ line: String) {
@@ -626,7 +625,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if bar.isHidden || bar.frame.height < 1 {
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
-            lastZAction = "bar " + entry.name + " " + timeStamp()
+            // lastZAction = "bar " + entry.name + " " + timeStamp()
             styleWindowBar(controller, entry: entry)
         } else {
             let nav = controller.value(forKey: "navigationItem")
@@ -659,7 +658,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                       now.timeIntervalSince(state.last) >= 0.25
                 else {
                     if state.count == 10 {
-                        LCABLog.add("bar buttons missing: \(entry.name)")
+                        // LCABLog.add("bar buttons missing: \(entry.name)")
                         state.count = 11
                         barRetry[entry.uuid] = state
                     }
@@ -766,7 +765,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private static var styledKey: UInt8 = 0
     private static var barRetry:
         [String: (count: Int, last: Date)] = [:]
-    private static var switchCount = 0
     private static var paused = Set<String>()
     /// Cards protected from clear-all (pull down to toggle).
     /// In-memory only; single swipe-up still closes.
@@ -776,14 +774,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// centered name; three independent glass buttons.
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
-        let t0 = CACurrentMediaTime()
-        defer {
-            let ms = (CACurrentMediaTime() - t0) * 1000
-            if ms > 20 {
-                LCABLog.add(String(
-                    format: "style %.1fms %@", ms, entry.name))
-            }
-        }
         guard let vc = controller as? UIViewController else { return }
         // Upstream declares its own navigationItem property;
         // read it via KVC so styling and the missing-check in
@@ -916,11 +906,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         host.insertSubview($0, belowSubview: lowest)
                     }
                 }
+                /* diagnostics
                 let names = entries
                     .filter { $0.view.map(covering.contains) ?? false }
                     .map(\.name).joined(separator: ",")
                 lastZAction = "lower " + names + " "
                     + Self.timeStamp()
+                */
             }
         }
         if let pin = pinnedFrontUUID {
@@ -931,8 +923,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     UIView.performWithoutAnimation {
                         host.bringSubviewToFront(view)
                     }
-                    lastZAction = "pin " + entry.name + " "
-                        + Self.timeStamp()
+                    // lastZAction = "pin " + entry.name + " "
+                    //     + Self.timeStamp()
                 }
             } else {
                 pinnedFrontUUID = nil
@@ -984,7 +976,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               settings.value(forKey: "foreground") as? Bool == pause
         else { return }
         let block: @convention(block) (NSObject) -> Void = {
-            LCABLog.add("foreground block pause=\(pause ? 1 : 0)")
+            // LCABLog.add("foreground block pause=\(pause ? 1 : 0)")
             if $0.responds(
                 to: NSSelectorFromString("setForeground:")) {
                 $0.setValue(!pause, forKey: "foreground")
@@ -994,8 +986,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // updateSettingsWithBlock only keeps the frame on
         // the hostingController path, dropping foreground.
         _ = scene.perform(update, with: block)
-        Self.lastZAction = (pause ? "fgpause " : "fgresume ")
-            + entry.name + " " + Self.timeStamp()
+        // Self.lastZAction = (pause ? "fgpause " : "fgresume ")
+        //     + entry.name + " " + Self.timeStamp()
         if pause { paused.insert(entry.uuid) }
         else { paused.remove(entry.uuid) }
     }
@@ -1029,8 +1021,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         Self.pinnedFrontUUID = nil
         Self.lastCardSwitchUUID = entry.uuid
         Self.lastCardSwitchAt = Date()
-        Self.switchCount += 1
-        let generation = Self.switchCount
         Self.barRetry[entry.uuid] = nil
         guard let view = entry.view else {
             RunningApps.shared.unregister(uuid: entry.uuid)
@@ -1072,16 +1062,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         if let manager {
             EdgeDockAutoCollapse.collapse(manager)
-        }
-        // Diagnostic only (no re-raise yet): where does the
-        // switched window actually sit shortly after?
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard generation == Self.switchCount,
-                  !view.isHidden else { return }
-            let subs = view.superview?.subviews ?? []
-            LCABLog.add(String(format: "z %d/%d %@",
-                  subs.firstIndex(of: view) ?? -1,
-                  subs.count - 1, entry.name))
         }
         // Hero: grow the tapped card to full screen while
         // the switcher background fades, instead of a plain
@@ -1387,10 +1367,12 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                 guard let self else { return }
                 self.faceImageView.image = image
                 if let cg = image.cgImage {
+/* diagnostics
                     CardSwitcher.lastThumbPixels =
                         "\(cg.width)x\(cg.height)"
                         + (ThumbnailStore.captureInfo(uuid: uuid)
                             .map { " " + $0 } ?? " noinfo")
+                    */
                 }
                 self.faceImageView.isHidden = false
                 self.iconView.isHidden = true
@@ -1537,9 +1519,9 @@ final class MaximizedObserver: NSObject {
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
             CardSwitcher.styleBarNow(entry)
-            CardSwitcher.lastZAction =
-                "bar-now " + entry.name + " "
-                + CardSwitcher.timeStamp()
+            // CardSwitcher.lastZAction =
+            //     "bar-now " + entry.name + " "
+            //     + CardSwitcher.timeStamp()
         }
     }
 }

@@ -35,7 +35,7 @@ private func lcEdgeDockSelfPath() -> UnsafePointer<CChar>?
 /// never runs and card thumbnails stay stale.
 private func mirrorToGlobalTweaks(selfPath: String) {
     guard !selfPath.isEmpty else {
-        CardSwitcher.mirrorStatus = "mirror nopath"
+        // CardSwitcher.mirrorStatus = "mirror nopath"
         return
     }
     let source = URL(fileURLWithPath: selfPath)
@@ -52,7 +52,7 @@ private func mirrorToGlobalTweaks(selfPath: String) {
     }
     guard let sourceData = try? Data(contentsOf: source)
     else {
-        CardSwitcher.mirrorStatus = "mirror unreadable"
+        // CardSwitcher.mirrorStatus = "mirror unreadable"
         return
     }
     var results: [String] = []
@@ -74,8 +74,9 @@ private func mirrorToGlobalTweaks(selfPath: String) {
             results.append("fail")
         }
     }
-    CardSwitcher.mirrorStatus =
-        "mirror " + results.joined(separator: ",")
+    // CardSwitcher.mirrorStatus =
+    //     "mirror " + results.joined(separator: ",")
+    _ = results
 }
 
 @_cdecl("LCEdgeDockStart")

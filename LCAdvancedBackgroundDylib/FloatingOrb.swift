@@ -88,9 +88,9 @@ final class FloatingOrb: NSObject {
                !justCardSwitched, !CardSwitcher.shared.isOpen {
                 view.superview?.bringSubviewToFront(view)
                 CardSwitcher.pinnedFrontUUID = entry.uuid
-                CardSwitcher.lastZAction =
-                    "tickpin " + entry.name + " "
-                    + CardSwitcher.timeStamp()
+                // CardSwitcher.lastZAction =
+                //     "tickpin " + entry.name + " "
+                //     + CardSwitcher.timeStamp()
             }
             if maximized {
                 windowedUUIDs.remove(entry.uuid)
@@ -356,13 +356,15 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.8.28 @HHYWYH"
+        logLabel.text = "v0.9.0"
+        /* diagnostics
             + (CardSwitcher.mirrorStatus.isEmpty
                 ? "" : " " + CardSwitcher.mirrorStatus)
             + (CardSwitcher.lastThumbPixels.isEmpty
                 ? "" : " thumb " + CardSwitcher.lastThumbPixels)
             + (CardSwitcher.lastZAction.isEmpty
                 ? "" : " z " + CardSwitcher.lastZAction)
+        */
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
