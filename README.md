@@ -41,6 +41,10 @@
 
 LC 打不开或卸载时：用「文件」App 删除 `Documents/Tweaks`（含 `UIAddOns`、`global` 子文件夹）里的 dylib，并一并删除 App Group `LiveContainer/Tweaks`（含 `global`）里的副本，再打开 LC。
 
+## 社区变体
+
+- [EnderMinecraft 的 iPadOS 风格变体](https://github.com/EnderMinecraft/LC-Advanced-Background)：小窗顶栏改为 iPadOS 式红黄绿三色点 + 居中标题，由作者自行维护。基于较早版本，可能不含主线最新修复；主线不提供支持。
+
 ---
 
 # LC Advanced Background (English)
@@ -70,3 +74,7 @@ Main LiveContainer only (LC2/LC3 are launcher-only); classic launches are unaffe
 ## Rescue
 
 If LiveContainer won't open, or to uninstall: delete the dylib from `Documents/Tweaks` (including the `UIAddOns` and `global` subfolders) via the Files app, delete the mirrored copies in the App Group's `LiveContainer/Tweaks` (including `global`) too, then reopen LC.
+
+## Community Variants
+
+- [EnderMinecraft's iPadOS-style variant](https://github.com/EnderMinecraft/LC-Advanced-Background): floating-window bar with iPadOS-style traffic-light controls and a centered title, maintained by its author. Based on an earlier version and may not include the latest mainline fixes; not supported by the mainline.
