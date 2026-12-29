@@ -27,6 +27,7 @@ final class FloatingOrb: NSObject {
     private var glass: UIVisualEffectView?
     private var button: UIButton?
     private var panel: UIWindow?
+    private var windowedUUIDs = Set<String>()
     private let sideKey = "LCAdvancedBackground.stripOnRight"
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
@@ -63,8 +64,46 @@ final class FloatingOrb: NSObject {
             cachedDock = Self.dockView(of: manager)
         }
         cachedDock?.isHidden = true
-        RunningApps.shared.liveEntries()
-            .forEach(CardSwitcher.syncWindowBar)
+        let live = RunningApps.shared.liveEntries()
+        // A window maximized from its own bar button goes to
+        // the very front (unlike card switching, which keeps
+        // floating windows above the full-screen app).
+        for entry in live {
+            guard let view = entry.view, !view.isHidden
+            else { continue }
+            let maximized = CardSwitcher.isMaximized(view)
+            // A card switch to a full-screen app is not a
+            // maximize from its own window bar; pinning it
+            // here would cover floating windows and force a
+            // re-raise (visible guest redraw) right after.
+            let justCardSwitched =
+                CardSwitcher.lastCardSwitchUUID == entry.uuid
+                && (CardSwitcher.lastCardSwitchAt.map {
+                    Date().timeIntervalSince($0) < 3
+                } ?? false)
+            // Only a window that was visibly floating on a
+            // previous tick, maximized while the switcher is
+            // closed, counts as a bar maximize worth pinning.
+            if maximized, windowedUUIDs.contains(entry.uuid),
+               !justCardSwitched, !CardSwitcher.shared.isOpen {
+                view.superview?.bringSubviewToFront(view)
+                CardSwitcher.pinnedFrontUUID = entry.uuid
+                // CardSwitcher.lastZAction =
+                //     "tickpin " + entry.name + " "
+                //     + CardSwitcher.timeStamp()
+            }
+            if maximized {
+                windowedUUIDs.remove(entry.uuid)
+                CardSwitcher.clearBarVerified(entry.uuid)
+            } else if !CardSwitcher.shared.isOpen,
+                      view.alpha > 0.1 {
+                windowedUUIDs.insert(entry.uuid)
+            }
+        }
+        live.forEach(CardSwitcher.syncWindowBar)
+        live.forEach(CardSwitcher.syncForeground)
+        CardSwitcher.prunePaused(
+            liveUUIDs: Set(live.map(\.uuid)))
 
         let entries = RunningApps.shared.liveEntries()
         guard !entries.isEmpty, !CardSwitcher.shared.isOpen,
@@ -312,8 +351,22 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
-
-
+        let logLabel = UILabel()
+        logLabel.font = .monospacedSystemFont(
+            ofSize: 10, weight: .regular)
+        logLabel.textColor = .secondaryLabel
+        logLabel.numberOfLines = 0
+        logLabel.text = "v0.9.0"
+        /* diagnostics
+            + (CardSwitcher.mirrorStatus.isEmpty
+                ? "" : " " + CardSwitcher.mirrorStatus)
+            + (CardSwitcher.lastThumbPixels.isEmpty
+                ? "" : " thumb " + CardSwitcher.lastThumbPixels)
+            + (CardSwitcher.lastZAction.isEmpty
+                ? "" : " z " + CardSwitcher.lastZAction)
+        */
+        logLabel.textAlignment = .center
+        stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         let fit = stack.systemLayoutSizeFitting(
@@ -344,8 +397,19 @@ final class FloatingOrb: NSObject {
             return
         }
         guard let manager else { return }
-        window?.isHidden = true
-        CardSwitcher.shared.show(manager: manager)
+        // Press feedback: quick squash, then open.
+        if let window {
+            UIView.animate(withDuration: 0.08, animations: {
+                window.transform = CGAffineTransform(
+                    scaleX: 0.92, y: 0.92)
+            }, completion: { _ in
+                window.transform = .identity
+                window.isHidden = true
+                CardSwitcher.shared.show(manager: manager)
+            })
+        } else {
+            CardSwitcher.shared.show(manager: manager)
+        }
     }
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {

@@ -25,6 +25,60 @@ import UIKit
 // Multitask guests only capture thumbnails; classic guests
 // return immediately.
 
+@_silgen_name("LCEdgeDockSelfPath")
+private func lcEdgeDockSelfPath() -> UnsafePointer<CChar>?
+
+/// Copy this dylib next to UIAddOns into Tweaks/global (and
+/// the app-group equivalent for shared apps) so guest
+/// processes load it for thumbnail capture. Guests never
+/// load UIAddOns; without the mirror, capture code silently
+/// never runs and card thumbnails stay stale.
+private func mirrorToGlobalTweaks(selfPath: String) {
+    guard !selfPath.isEmpty else {
+        // CardSwitcher.mirrorStatus = "mirror nopath"
+        return
+    }
+    let source = URL(fileURLWithPath: selfPath)
+    var destinations: [URL] = []
+    if selfPath.contains("/UIAddOns/") {
+        destinations.append(URL(fileURLWithPath:
+            selfPath.replacingOccurrences(
+                of: "/UIAddOns/", with: "/global/")))
+    }
+    if let group = ThumbnailStore.appGroupPath() {
+        destinations.append(group.appendingPathComponent(
+            "LiveContainer/Tweaks/global/"
+                + source.lastPathComponent))
+    }
+    guard let sourceData = try? Data(contentsOf: source)
+    else {
+        // CardSwitcher.mirrorStatus = "mirror unreadable"
+        return
+    }
+    var results: [String] = []
+    for destination in destinations
+    where destination.path != selfPath {
+        if let existing = try? Data(contentsOf: destination),
+           existing == sourceData {
+            results.append("same")
+            continue
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try sourceData.write(to: destination,
+                                 options: .atomic)
+            results.append("ok")
+        } catch {
+            results.append("fail")
+        }
+    }
+    // CardSwitcher.mirrorStatus =
+    //     "mirror " + results.joined(separator: ",")
+    _ = results
+}
+
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
@@ -43,11 +97,22 @@ public func lcEdgeDockStart() {
         let isGuest = !bundleID.lowercased()
             .contains("livecontainer")
             || home.contains("/LiveContainer/Data/")
+        let selfPath = lcEdgeDockSelfPath()
+            .map { String(cString: $0) } ?? ""
         if isGuest {
             // Multitask guest: snapshot our own window for the
-            // host-side card switcher, nothing else.
-        ThumbnailCapture.shared.start()
+            // host-side card switcher, nothing else. Guests
+            // only load Tweaks/global, never UIAddOns, so this
+            // runs from the mirrored copy.
+            ThumbnailCapture.shared.start()
+        } else if selfPath.contains("/Tweaks/global/") {
+            // Mirrored copy loaded into the host as a global
+            // tweak: stay inert. The UIAddOns copy is the host
+            // instance, always the freshly installed version,
+            // so updates need one LC restart, not two.
+            return
         } else {
+            mirrorToGlobalTweaks(selfPath: selfPath)
             EdgeDockAutoCollapse.shared.start()
         }
     }
@@ -129,6 +194,7 @@ final class EdgeDockAutoCollapse: NSObject {
             waitForUI()
             return
         }
+        guard Self.isCompatible() else { return }
         started = true
         guard let manager = Self.dockManager() else { return }
         self.manager = manager
@@ -136,7 +202,8 @@ final class EdgeDockAutoCollapse: NSObject {
         Self.installHooks(on: type(of: manager))
         CloseHook.manager = manager
         CloseHook.install()
-        Self.mirrorToGroup()
+        BarHook.install()
+        SnapHook.install()
         FloatingOrb.shared.start(manager: manager)
     }
 
@@ -186,37 +253,40 @@ final class EdgeDockAutoCollapse: NSObject {
         return true
     }
 
-    /// Shared apps load tweaks from the App Group Tweaks folder,
-    /// private ones from Documents/Tweaks. Mirror ourselves into
-    /// the group folder so shared guests load us too. Removing
-    /// the plugin must delete this copy as well (see README).
-    private static func mirrorToGroup() {
-        var info = Dl_info()
-        let fm = FileManager.default
-        guard let group = ThumbnailStore.appGroupPath(),
-              dladdr(#dsohandle, &info) != 0,
-              let p = info.dli_fname else { return }
-        let src = String(cString: p)
-        let dir = group.appendingPathComponent(
-            "LiveContainer/Tweaks", isDirectory: true)
-        let dst = dir.appendingPathComponent(
-            "LCAdvancedBackground.dylib").path
-        guard src != dst,
-              !fm.contentsEqual(atPath: src, andPath: dst)
-        else { return }
-        try? fm.createDirectory(at: dir,
-                                withIntermediateDirectories: true)
-        // Write to a temp file first, then atomically replace,
-        // so a kill mid-copy cannot leave a truncated dylib in
-        // the shared folder. The .tmp suffix keeps it from
-        // being loaded as a tweak.
-        let tmp = dst + ".tmp"
-        try? fm.removeItem(atPath: tmp)
-        do { try fm.copyItem(atPath: src, toPath: tmp) }
-        catch { return }
-        if rename(tmp, dst) != 0 {
-            try? fm.removeItem(atPath: tmp)
+    /// The plugin drives upstream internals by name; a missing
+    /// key would crash via KVC. Check first and stay inert on
+    /// incompatible LiveContainer versions.
+    private static func isCompatible() -> Bool {
+        let mgr = ["MultitaskDockManager",
+                   "LiveContainerSwiftUI.MultitaskDockManager"]
+            .lazy.compactMap { NSClassFromString($0) }.first
+        guard let mgr,
+              mgr.responds(to: NSSelectorFromString("shared"))
+        else {
+            NSLog("[LCAB] incompatible: no MultitaskDockManager")
+            return false
         }
+        var missing = ["isCollapsed", "addRunningApp:appUUID:view:",
+                       "removeRunningApp:"]
+            .filter { !mgr.instancesRespond(
+                to: NSSelectorFromString($0)) }
+        if let cls = NSClassFromString(
+            "DecoratedAppSceneViewController") {
+            missing += ["appSceneVC", "navigationBar", "isMaximized",
+                        "originalFrame", "dataUUID",
+                        "isAppTerminationRequested", "maximizeWindow",
+                        "closeWindow", "updateVerticalConstraints",
+                        "appSceneVCAppDidExit:"]
+                .filter { !cls.instancesRespond(
+                    to: NSSelectorFromString($0)) }
+        } else {
+            missing.append("DecoratedAppSceneViewController")
+        }
+        if !missing.isEmpty {
+            NSLog("[LCAB] incompatible: %@",
+                  missing.joined(separator: ", "))
+        }
+        return missing.isEmpty
     }
 
     private static func dockManager() -> NSObject? {
@@ -311,6 +381,10 @@ final class EdgeDockHook: NSObject {
         // frame for this app is already the collapsed button.
         manager.setValue(true, forKey: "isCollapsed")
         callOriginalAdd(manager, appName, appUUID, view)
+        if let entry = RunningApps.shared.liveEntries()
+            .first(where: { $0.uuid == appUUID }) {
+            CardSwitcher.styleBarNow(entry)
+        }
         EdgeDockAutoCollapse.collapse(manager)
     }
 
@@ -379,6 +453,71 @@ enum CloseHook {
             c.view.removeFromSuperview()
             ThumbnailStore.delete(uuid: uuid)
             SwitcherCardView.snapshots[uuid] = nil
+        }
+        method_setImplementation(
+            m, imp_implementationWithBlock(block))
+    }
+}
+
+
+/// Upstream updateVerticalConstraints animates the window
+/// bar height over 0.3s; shrinking to a window never calls
+/// it, so the bar only appears when our tick calls it --
+/// delayed and sliding down. Run it without animation.
+enum BarHook {
+    private static var installed = false
+
+    static func install() {
+        let sel = NSSelectorFromString("updateVerticalConstraints")
+        guard !installed,
+              let cls = NSClassFromString(
+                "DecoratedAppSceneViewController"),
+              let m = class_getInstanceMethod(cls, sel) else {
+            NSLog("[LCAB] BarHook skipped")
+            return
+        }
+        installed = true
+        typealias Fn = @convention(c) (AnyObject, Selector) -> Void
+        let original = unsafeBitCast(
+            method_getImplementation(m), to: Fn.self)
+        let block: @convention(block) (AnyObject) -> Void = { me in
+            UIView.performWithoutAnimation {
+                original(me, sel)
+            }
+        }
+        method_setImplementation(
+            m, imp_implementationWithBlock(block))
+    }
+}
+
+
+/// Edge snap: after upstream's drag handling, when the pan
+/// ends near a screen edge, settle the window against it.
+enum SnapHook {
+    private static var installed = false
+
+    static func install() {
+        let sel = NSSelectorFromString("moveWindow:")
+        guard !installed,
+              let cls = NSClassFromString(
+                "DecoratedAppSceneViewController"),
+              let m = class_getInstanceMethod(cls, sel) else {
+            NSLog("[LCAB] SnapHook skipped")
+            return
+        }
+        installed = true
+        typealias Fn = @convention(c)
+            (AnyObject, Selector, AnyObject) -> Void
+        let original = unsafeBitCast(
+            method_getImplementation(m), to: Fn.self)
+        let block: @convention(block)
+            (AnyObject, AnyObject) -> Void = { me, gesture in
+            original(me, sel, gesture)
+            if let pan = gesture as? UIPanGestureRecognizer,
+               pan.state == .ended,
+               let controller = me as? NSObject {
+                CardSwitcher.snapToEdge(controller)
+            }
         }
         method_setImplementation(
             m, imp_implementationWithBlock(block))

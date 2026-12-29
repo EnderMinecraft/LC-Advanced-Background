@@ -33,10 +33,6 @@ enum ThumbnailStore {
             "LiveContainer/LCAdvancedBackground/thumbs", isDirectory: true)
     }
 
-    static func fileURL(uuid: String) -> URL? {
-        directory()?.appendingPathComponent(
-            "\(uuid.uppercased()).jpg")
-    }
 
     /// Every plausible shared location; guest writes to all it
     /// can, host reads from whichever has the file. Path
@@ -85,7 +81,8 @@ enum ThumbnailStore {
             nil, nil, true)
     }
 
-    static func image(uuid: String) -> UIImage? {
+    /// Every directory a thumbnail may live in, host side.
+    static func candidateDirectories(uuid: String) -> [URL] {
         var candidates = directories()
         candidates += guestContainerRoots(uuid: uuid).map {
             $0.appendingPathComponent("Documents",
@@ -96,14 +93,39 @@ enum ThumbnailStore {
                 "LiveContainer/Data/Application/\(uuid.uppercased())"
                 + "/Documents", isDirectory: true))
         }
-        for directory in candidates {
-            for name in [uuid.uppercased(), uuid.lowercased()] {
-                let url = directory
-                    .appendingPathComponent("\(name).jpg")
-                if let data = try? Data(contentsOf: url),
-                   let image = UIImage(data: data) {
-                    return image
+        return candidates
+    }
+
+    static func image(uuid: String) -> UIImage? {
+        // New "-v2" slot first across every directory, so a
+        // stale low-res file in an earlier directory cannot
+        // shadow a fresh capture saved elsewhere; the old
+        // slot remains a fallback for apps not yet recaptured.
+        for suffix in ["-v2", ""] {
+            for directory in candidateDirectories(uuid: uuid) {
+                for name in [uuid.uppercased(),
+                             uuid.lowercased()] {
+                    let url = directory.appendingPathComponent(
+                        "\(name)\(suffix).jpg")
+                    if let data = try? Data(contentsOf: url),
+                       let image = UIImage(data: data) {
+                        return image
+                    }
                 }
+            }
+        }
+        return nil
+    }
+
+    /// Diagnostic line the guest writes beside each capture.
+    static func captureInfo(uuid: String) -> String? {
+        for directory in candidateDirectories(uuid: uuid) {
+            let url = directory.appendingPathComponent(
+                "\(uuid.uppercased())-v2.txt")
+            if let text = try? String(
+                contentsOf: url, encoding: .utf8),
+               !text.isEmpty {
+                return text
             }
         }
         return nil
@@ -146,14 +168,42 @@ enum ThumbnailStore {
                                       isDirectory: true)
         }
         for directory in dirs {
-            try? FileManager.default.removeItem(at: directory
-                .appendingPathComponent(
-                    "\(uuid.uppercased()).jpg"))
+            for name in ["\(uuid.uppercased()).jpg",
+                         "\(uuid.uppercased())-v2.jpg",
+                         "\(uuid.uppercased())-v2.txt"] {
+                try? FileManager.default.removeItem(
+                    at: directory.appendingPathComponent(name))
+            }
         }
     }
 
-    static func save(_ image: UIImage, uuid: String) {
-        guard let data = image.jpegData(compressionQuality: 0.65)
+    /// Write the diagnostic sidecar without an image, so the
+    /// host can tell a guest launched this version even if
+    /// capture later fails or is guarded out.
+    static func writeInfo(uuid: String, info: String) {
+        var targets = [ThumbnailStore.directory()]
+            .compactMap { $0 }
+        if let home = ProcessInfo.processInfo
+            .environment["HOME"] {
+            targets.append(URL(fileURLWithPath: home)
+                .appendingPathComponent("Documents"))
+        }
+        for dir in targets {
+            do {
+                try FileManager.default.createDirectory(
+                    at: dir, withIntermediateDirectories: true)
+                try info.write(
+                    to: dir.appendingPathComponent(
+                        "\(uuid.uppercased())-v2.txt"),
+                    atomically: true, encoding: .utf8)
+                return
+            } catch { continue }
+        }
+    }
+
+    static func save(_ image: UIImage, uuid: String,
+                     info: String) {
+        guard let data = image.jpegData(compressionQuality: 0.85)
         else { return }
         var targets = [ThumbnailStore.directory()]
             .compactMap { $0 }
@@ -168,8 +218,21 @@ enum ThumbnailStore {
                     at: dir, withIntermediateDirectories: true)
                 try data.write(
                     to: dir.appendingPathComponent(
-                        "\(uuid.uppercased()).jpg"),
+                        "\(uuid.uppercased())-v2.jpg"),
                     options: .atomic)
+                /* diagnostics: capture sidecar
+                let formatter = DateFormatter()
+                formatter.locale = Locale(
+                    identifier: "en_US_POSIX")
+                formatter.dateFormat = "HH:mm:ss"
+                let line = info + " dir=" + dir.lastPathComponent
+                    + " " + formatter.string(from: Date())
+                try? line.write(
+                    to: dir.appendingPathComponent(
+                        "\(uuid.uppercased())-v2.txt"),
+                    atomically: true, encoding: .utf8)
+                */
+                _ = info
                 return
             } catch { continue }
         }
@@ -208,6 +271,7 @@ final class ThumbnailCapture: NSObject {
 
     private var started = false
     private var uuid: String?
+    private var lastCaptureAt: Date?
 
     private override init() { super.init() }
 
@@ -233,6 +297,34 @@ final class ThumbnailCapture: NSObject {
             "\(ThumbnailStore.captureNotification)"
                 + ".\(uuid.uppercased())" as CFString,
             nil, .deliverImmediately)
+
+        // Also capture as this guest leaves the foreground, so
+        // every app that has been visited once keeps a fresh
+        // thumbnail without needing a strip tap while it is
+        // frontmost. Both notifications fire for one exit;
+        // capture() throttles the duplicate.
+        /* diagnostics: guest launch marker
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss"
+        ThumbnailStore.writeInfo(
+            uuid: uuid,
+            info: "guest v0.9.0 launched "
+                + formatter.string(from: Date()))
+
+        */
+
+        for name in [UIApplication.willResignActiveNotification,
+                     UIScene.willDeactivateNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(captureFromNotification),
+                name: name, object: nil)
+        }
+    }
+
+    @objc private func captureFromNotification() {
+        capture()
     }
 
     func capture() {
@@ -247,11 +339,41 @@ final class ThumbnailCapture: NSObject {
               window.bounds.width > 0
         else { return }
 
+        // willResignActive + willDeactivate (and a strip tap
+        // right before them) describe one exit; capture once.
+        if let last = lastCaptureAt,
+           Date().timeIntervalSince(last) < 1.5 { return }
+
+        // Only full-screen captures: a windowed-mode frame has
+        // the wrong aspect and would spoil the card. The guest
+        // screen bounds may not match the window's, so accept
+        // either near-full screen coverage or a phone-like
+        // full-screen ratio.
+        let screen = window.screen.bounds
+        let coversScreen =
+            window.bounds.width >= screen.width * 0.9
+            && window.bounds.height >= screen.height * 0.9
+        let phoneRatio = window.bounds.height
+            / max(window.bounds.width, 1) > 1.9
+        guard coversScreen || phoneRatio else { return }
+        lastCaptureAt = Date()
+
+        // Deterministic pixel size: thumbnails came out
+        // 360x783 and blurred in cards even with renderer
+        // scale raised, so build a 1080px-wide renderer at
+        // scale 1 and scale the drawing context ourselves.
+        // The output pixel count no longer depends on what
+        // scale the guest screen reports.
+        let factor = 1080 / window.bounds.width
+        let pixelSize = CGSize(
+            width: 1080,
+            height: (window.bounds.height * factor).rounded())
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 360 / window.bounds.width
+        format.scale = 1
         let renderer = UIGraphicsImageRenderer(
-            bounds: window.bounds, format: format)
-        let image = renderer.image { _ in
+            size: pixelSize, format: format)
+        let image = renderer.image { context in
+            context.cgContext.scaleBy(x: factor, y: factor)
             window.drawHierarchy(in: window.bounds,
                                  afterScreenUpdates: false)
         }
@@ -260,6 +382,7 @@ final class ThumbnailCapture: NSObject {
             // drawHierarchy can miss Metal/remote content;
             // rendering the layer tree is the fallback.
             let layerImage = renderer.image { context in
+                context.cgContext.scaleBy(x: factor, y: factor)
                 window.layer.render(in: context.cgContext)
             }
             if !Self.isUniformImage(layerImage) {
@@ -267,7 +390,13 @@ final class ThumbnailCapture: NSObject {
             }
         }
         guard !Self.isUniformImage(captured) else { return }
-        ThumbnailStore.save(captured, uuid: uuid)
+        let info = "b\(Int(window.bounds.width))"
+            + "x\(Int(window.bounds.height))"
+            + " scr\(window.screen.scale)"
+            + " f\(String(format: "%.2f", factor))"
+            + " px\(captured.cgImage?.width ?? 0)"
+            + "x\(captured.cgImage?.height ?? 0)"
+        ThumbnailStore.save(captured, uuid: uuid, info: info)
     }
 
     static func isUniformImage(_ image: UIImage) -> Bool {
@@ -305,10 +434,10 @@ final class ThumbnailCapture: NSObject {
 // MARK: - App icons (fallback card face)
 
 enum AppIconLoader {
-    private static var cache: [String: UIImage] = [:]
+    private static var cache: [String: UIImage?] = [:]
 
     static func icon(appName: String) -> UIImage? {
-        if let cached = cache[appName] { return cached }
+        if let hit = cache[appName] { return hit }
         for directory in applicationsDirectories() {
             guard let bundles = try? FileManager.default
                 .contentsOfDirectory(at: directory,
@@ -322,6 +451,9 @@ enum AppIconLoader {
                 return icon
             }
         }
+        // Cache failures too: syncWindowBar retries every tick,
+        // and rescanning all bundles each time is wasted work.
+        cache.updateValue(nil, forKey: appName)
         return nil
     }
 
