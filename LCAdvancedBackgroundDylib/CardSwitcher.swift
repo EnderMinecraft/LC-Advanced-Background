@@ -185,19 +185,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     })
             }
         }
-        if !UIAccessibility.isReduceMotionEnabled,
-           let scrollView {
-            viewController.view.layoutIfNeeded()
-            scrollView.transform = CGAffineTransform(
-                scaleX: 1.1, y: 1.1)
-            UIView.animate(
-                withDuration: 0.42, delay: 0,
-                usingSpringWithDamping: 0.86,
-                initialSpringVelocity: 0,
-                options: .allowUserInteraction) {
-                scrollView.transform = .identity
-            }
-        }
     }
 
     func dismiss(animated: Bool = true) {
@@ -1116,12 +1103,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     }
                     self.entries = RunningApps.shared
                         .liveEntries()
-                    if let bounds = self.rootViewController?
-                        .view.bounds {
-                        self.layout(bounds: bounds)
-                    }
-                    self.scrollView?.contentOffset = .zero
-                    self.updateScrollEffects()
+                    // Locked cards stay exactly where they
+                    // are: no re-layout, no offset change.
                 }
             }
         })
