@@ -314,9 +314,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 self?.updateScrollEffects()
             }
             card.isLocked = Self.locked.contains(entry.uuid)
-            card.onLock = { [weak self] in
+            card.onLock = { [weak card] in
                 Self.locked.formSymmetricDifference([entry.uuid])
-                self?.rebuildCards()
+                card?.isLocked = Self.locked.contains(entry.uuid)
             }
             scrollView.addSubview(card)
             return card
@@ -1089,7 +1089,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             let selector = NSSelectorFromString(
                 "minimizeAllWindowsWithExcept:")
             if manager.responds(to: selector) {
-                _ = manager.perform(selector, with: nil)
+                UIView.performWithoutAnimation {
+                    _ = manager.perform(selector, with: nil)
+                }
+                // Strip the upstream shrink/fade so windows
+                // vanish instantly instead of animating out.
+                for entry in RunningApps.shared.liveEntries() {
+                    guard let view = entry.view else { continue }
+                    view.layer.removeAllAnimations()
+                    view.transform = .identity
+                    view.alpha = 1
+                    view.isHidden = true
+                }
             }
         }
         dismiss()
@@ -1160,10 +1171,10 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             .withAlphaComponent(0.18).cgColor
         addSubview(innerView)
         lockIcon.tintColor = .white
-        lockIcon.backgroundColor = UIColor.black
-            .withAlphaComponent(0.45)
-        lockIcon.layer.cornerRadius = 14
-        lockIcon.clipsToBounds = true
+        lockIcon.layer.shadowColor = UIColor.black.cgColor
+        lockIcon.layer.shadowOpacity = 0.55
+        lockIcon.layer.shadowRadius = 4
+        lockIcon.layer.shadowOffset = .zero
         lockIcon.contentMode = .center
         lockIcon.isHidden = true
         addSubview(lockIcon)

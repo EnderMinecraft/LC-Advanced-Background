@@ -27,6 +27,7 @@ final class FloatingOrb: NSObject {
     private var glass: UIVisualEffectView?
     private var button: UIButton?
     private var panel: UIWindow?
+    private var windowedUUIDs = Set<String>()
     private let sideKey = "LCAdvancedBackground.stripOnRight"
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
@@ -64,6 +65,22 @@ final class FloatingOrb: NSObject {
         }
         cachedDock?.isHidden = true
         let live = RunningApps.shared.liveEntries()
+        // A window maximized from its own bar button goes to
+        // the very front (unlike card switching, which keeps
+        // floating windows above the full-screen app).
+        for entry in live {
+            guard let view = entry.view, !view.isHidden
+            else { continue }
+            let maximized = CardSwitcher.isMaximized(view)
+            if maximized, windowedUUIDs.contains(entry.uuid) {
+                view.superview?.bringSubviewToFront(view)
+            }
+            if maximized {
+                windowedUUIDs.remove(entry.uuid)
+            } else {
+                windowedUUIDs.insert(entry.uuid)
+            }
+        }
         live.forEach(CardSwitcher.syncWindowBar)
         live.forEach(CardSwitcher.syncForeground)
         CardSwitcher.prunePaused(
@@ -320,9 +337,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = LCABLog.lines.isEmpty
-            ? "LCAB log: (empty)"
-            : LCABLog.lines.joined(separator: "\n")
+        logLabel.text = "v0.8.16\n@HHYWYH"
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
