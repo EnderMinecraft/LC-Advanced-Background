@@ -486,12 +486,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 forKey: "originalFrame")
         }
         switchTo(entry)
-        // Upstream maximizeWindow animates the frame and
-        // updates the guest scene settings along the way;
-        // let it run instead of hiding the jump with a fade.
-        _ = controller.perform(maximize)
         if wasMax {
+            // Shrink frame animation looked bad on device
+            // (guest scene resizes lag the frame); keep the
+            // old instant placement with a fade-in. Maximize
+            // keeps the upstream frame animation.
+            view.alpha = 0
+            UIView.performWithoutAnimation {
+                _ = controller.perform(maximize)
+            }
             Self.finishShrink(controller, entry: entry)
+        } else {
+            _ = controller.perform(maximize)
         }
     }
 
@@ -681,14 +687,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 return
             }
             guard !isMaximized(view) else { return }
-            // The frame animation already landed in its slot;
-            // only settle z-order and the bar. switchTo kept
-            // old floating windows above this one while it
-            // was still full-screen.
+            // Placement already landed in its slot; settle
+            // z-order and the bar while still transparent,
+            // then fade in. switchTo kept old floating
+            // windows above this one while it was still
+            // full-screen.
             view.superview?.bringSubviewToFront(view)
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
             styleWindowBar(controller, entry: entry)
+            UIView.animate(withDuration: 0.18) {
+                view.alpha = 1
+            }
         }
     }
 
