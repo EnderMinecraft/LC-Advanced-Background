@@ -38,8 +38,8 @@
 ## 安装
 
 1. 下载 Release 里的 `LCAdvancedBackground.dylib`；
-2. 稳定版：LiveContainer「模块」页**根目录**导入，点 **Sign** 签名（不签名会报 `code signature invalid`），开启开发者模式「注入到 LiveContainer 自身」；
-   带 add-on 的 nightly 版：从 Add-ons 管理导入（放进 `Tweaks/UIAddOns`），不需要开发者模式注入开关；
+2. 推荐使用最新版 LiveContainer：从 Add-ons 管理导入（放进 `Tweaks/UIAddOns`），点 **Sign** 签名（不签名会报 `code signature invalid`），不需要开「注入到 LiveContainer 自身」开关；
+   旧版稳定版（3.8.0 等，已被官方标记为过时）：「模块」页**根目录**导入并 Sign，开启开发者模式「注入到 LiveContainer 自身」；
 3. 彻底重启 LiveContainer（更新后第一次启动可能仍运行旧副本，再重启一次生效）；
 4. 建议开启多任务设置「默认以多任务模式启动」和「以最大化启动」。
 
@@ -80,8 +80,8 @@ Also by the same author: [Sources+](https://github.com/HHYWYH/LC-SourcesPlus).
 ## Install
 
 1. Download `LCAdvancedBackground.dylib` from the Release;
-2. Stable: import it into the **root** of LiveContainer's **Modules** page, tap **Sign** (without signing it fails with `code signature invalid`), and enable **Inject into LiveContainer itself** in developer settings;
-   Nightly with add-ons: import it from the Add-ons manager (into `Tweaks/UIAddOns`); the developer inject toggle is not needed;
+2. Latest LiveContainer recommended: import it from the Add-ons manager (into `Tweaks/UIAddOns`) and tap **Sign** (without signing it fails with `code signature invalid`); the **Inject into LiveContainer itself** toggle is not needed;
+   Older stable builds (3.8.0 etc., marked outdated upstream): import it into the **root** of the **Modules** page, Sign it, and enable **Inject into LiveContainer itself** in developer settings;
 3. Fully restart LiveContainer (the first launch after updating may still run the old copy; restart once more);
 4. Enabling "Launch in multitask mode" and "Launch maximized" is recommended.
 

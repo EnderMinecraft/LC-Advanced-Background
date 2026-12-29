@@ -13,7 +13,7 @@
 - **启动兼容检查**：LiveContainer 内部接口变化时插件自动停用并记录日志，不再可能因找不到内部名称而崩溃。
 - 设置面板底部仅显示版本号，诊断日志已注释关闭。
 
-安装：nightly 版将 dylib 放进 `Tweaks/UIAddOns` 文件夹并 Sign；稳定版安装方式不变。更新后重启一次 LiveContainer 即可，客体截图会自动同步，无需手动复制第二份。
+安装：推荐最新版 LiveContainer，将 dylib 放进 `Tweaks/UIAddOns` 文件夹并 Sign，不要开「注入到 LiveContainer 自身」开关；旧版稳定版（3.8.0 等，已被官方标记为过时）仍用模块根目录 + 注入开关。更新后重启一次 LiveContainer 即可，客体截图会自动同步，无需手动复制第二份。
 
 ## What's New
 
@@ -30,4 +30,4 @@ Everything since v0.8.5:
 - **Startup compatibility check**: if LiveContainer's internal interfaces change, the plugin disables itself and logs instead of risking a crash.
 - Settings panel footer shows only the version; diagnostic logging is commented out.
 
-Install: on nightly, place the dylib in `Tweaks/UIAddOns` and Sign it; stable install is unchanged. Restart LiveContainer once after updating — guest capture syncs automatically, no second copy to maintain.
+Install: latest LiveContainer recommended — place the dylib in `Tweaks/UIAddOns` and Sign it, without the "Inject into LiveContainer itself" toggle; older stable builds (3.8.0 etc., marked outdated upstream) still use the Modules root plus the inject toggle. Restart LiveContainer once after updating — guest capture syncs automatically, no second copy to maintain.
