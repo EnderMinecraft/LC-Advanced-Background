@@ -808,7 +808,7 @@ final class SwipeUpGuestTarget: NSObject,
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { false }
+    ) -> Bool { true }
 
     private var fired = false
 
