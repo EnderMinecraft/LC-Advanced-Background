@@ -51,6 +51,9 @@ enum L10n {
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
+    static var autoHide: String {
+        isChinese ? "自动隐藏细条" : "Auto-hide Strip"
+    }
     static var entryBoth: String {
         isChinese ? "细条+上滑（实验）"
             : "Strip + Swipe (Experimental)"

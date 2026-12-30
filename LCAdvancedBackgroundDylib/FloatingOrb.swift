@@ -7,6 +7,7 @@ enum StripKey {
     static let alpha = "LCAB.stripAlpha"
     static let radius = "LCAB.stripRadius"
     static let tintButtons = "LCAB.tintButtons"
+    static let autoHide = "LCAB.autoHide"
 }
 
 // MARK: - Edge strip entry (our own control, not the dock's)
@@ -38,6 +39,21 @@ final class FloatingOrb: NSObject {
     private var stripW: CGFloat { pref(StripKey.width, 20) }
     private var stripH: CGFloat { pref(StripKey.height, 96) }
     private var hitW: CGFloat { max(34, stripW + 14) }
+    // Auto-hide: after 3s idle the strip fades to fully
+    // transparent and its touch area grows; one tap restores.
+    private var autoHidden = false
+    private var lastInteract = Date()
+    private var autoHideOn: Bool {
+        defaults.object(forKey: StripKey.autoHide)
+            as? Bool ?? false
+    }
+    private func touchInteract() {
+        lastInteract = Date()
+        if autoHidden {
+            autoHidden = false
+            lastFrame = .null
+        }
+    }
 
     func forget(_ uuid: String) { windowedUUIDs.remove(uuid) }
 
@@ -122,6 +138,13 @@ final class FloatingOrb: NSObject {
         // The 0.3s refresh must not fight an in-progress drag:
         // repositioning here would snap the strip back to its
         // saved edge mid-gesture.
+        let shouldHide = autoHideOn && panel == nil
+            && !isDragging
+            && Date().timeIntervalSince(lastInteract) > 3
+        if shouldHide != autoHidden {
+            autoHidden = shouldHide
+            lastFrame = .null
+        }
         if !isDragging {
             positionWindow(in: scene)
         }
@@ -165,12 +188,17 @@ final class FloatingOrb: NSObject {
         let screen = scene.coordinateSpace.bounds
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
         let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
-        let x = onRight ? screen.width - hitW : 0
+        let landscape = screen.width > screen.height
+        let effW = autoHidden
+            ? (landscape ? 24 : 32) : hitW
+        let effH = autoHidden
+            ? max(stripH, landscape ? 100 : 140) : stripH
+        let x = onRight ? screen.width - effW : 0
         let y = min(max(screen.height * CGFloat(yRatio)
-                            - stripH / 2, 80),
-                    screen.height - stripH - 84)
+                            - effH / 2, 80),
+                    screen.height - effH - 84)
         let frame = CGRect(x: x, y: y,
-                           width: hitW, height: stripH)
+                           width: effW, height: effH)
         guard frame != lastFrame else { return }
         lastFrame = frame
         window.frame = frame
@@ -180,14 +208,17 @@ final class FloatingOrb: NSObject {
 
     private func applyStyle() {
         guard let window else { return }
-        glass?.frame = CGRect(x: (hitW - stripW) / 2, y: 0,
-                              width: stripW, height: stripH)
+        glass?.frame = CGRect(
+            x: (window.bounds.width - stripW) / 2,
+            y: (window.bounds.height - stripH) / 2,
+            width: stripW, height: stripH)
         let alpha = pref(StripKey.alpha, 1)
-        glass?.alpha = min(alpha, 1)
+        glass?.alpha = autoHidden ? 0 : min(alpha, 1)
         // Above 1 the slider adds tint instead, so the strip
         // can get more opaque than plain glass.
         glass?.contentView.backgroundColor = UIColor.label
-            .withAlphaComponent(max(alpha - 1, 0) * 0.5)
+            .withAlphaComponent(autoHidden ? 0
+                : max(alpha - 1, 0) * 0.5)
         glass?.clipsToBounds = true
         glass?.layer.cornerRadius = pref(StripKey.radius, 10)
         if #available(iOS 26.0, *) {
@@ -204,6 +235,7 @@ final class FloatingOrb: NSObject {
 
     @objc private func longPressed(
         _ gesture: UILongPressGestureRecognizer) {
+        touchInteract()
         guard gesture.state == .began, panel == nil,
               let scene = window?.windowScene else { return }
         let panelWindow = UIWindow(windowScene: scene)
@@ -372,6 +404,24 @@ final class FloatingOrb: NSObject {
             }, for: .valueChanged)
         entryRow.addArrangedSubview(entrySwitch)
         stack.addArrangedSubview(entryRow)
+        let hideRow = UIStackView()
+        hideRow.axis = .horizontal
+        hideRow.alignment = .center
+        let hideLabel = UILabel()
+        hideLabel.text = L10n.autoHide
+        hideLabel.font = .systemFont(ofSize: 14)
+        hideRow.addArrangedSubview(hideLabel)
+        let hideSwitch = UISwitch()
+        hideSwitch.isOn = autoHideOn
+        hideSwitch.addAction(
+            UIAction { [weak self, weak hideSwitch] _ in
+                guard let self, let hideSwitch else { return }
+                defaults.set(hideSwitch.isOn,
+                             forKey: StripKey.autoHide)
+                touchInteract()
+            }, for: .valueChanged)
+        hideRow.addArrangedSubview(hideSwitch)
+        stack.addArrangedSubview(hideRow)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
@@ -403,6 +453,11 @@ final class FloatingOrb: NSObject {
     }
 
     @objc private func tapped() {
+        if autoHidden {
+            touchInteract()
+            return
+        }
+        touchInteract()
         // While the settings panel is open, tapping the strip
         // closes it instead of opening the switcher.
         if panel != nil {
@@ -430,6 +485,7 @@ final class FloatingOrb: NSObject {
         let translation = gesture.translation(in: nil)
         switch gesture.state {
         case .began:
+            touchInteract()
             isDragging = true
             lastFrame = .null
         case .changed:
