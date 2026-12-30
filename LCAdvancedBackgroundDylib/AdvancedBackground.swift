@@ -567,7 +567,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.14 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.15 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) "
             + "edge=\(notifies) zone=\(zoneNotifies)"
@@ -837,7 +837,7 @@ final class SwipeUpGuestTarget: NSObject,
         let t = pan.translation(in: pan.view)
         if pan.state == .began { zoneFired = false }
         if pan.state == .changed, !zoneFired,
-           t.y < -24, abs(t.y) > abs(t.x) * 2 {
+           t.y < -16, abs(t.y) > abs(t.x) * 2 {
             zoneFired = true
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),

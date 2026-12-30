@@ -99,7 +99,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             .compactMap({ $0 as? UIWindowScene }).first else { return }
         self.manager = manager
         isOpen = true
-        SwipeUpTest.refresh()
+        SwipeUpTest.refresh(force: true)
 
         let window = UIWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(
@@ -215,7 +215,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     func dismiss(animated: Bool = true) {
         guard let window else { return }
         isOpen = false
-        SwipeUpTest.refresh()
+        SwipeUpTest.refresh(force: true)
         let finish = {
             window.isHidden = true
             if self.window === window {
