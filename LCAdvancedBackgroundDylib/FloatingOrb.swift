@@ -216,7 +216,9 @@ final class FloatingOrb: NSObject {
             y: (window.bounds.height - stripH) / 2,
             width: stripW, height: stripH)
         let alpha = pref(StripKey.alpha, 1)
-        glass?.alpha = autoHidden ? 0 : min(alpha, 1)
+        // UIKit hit-testing ignores views with alpha <= 0.01;
+        // 0.02 is effectively invisible but still tappable.
+        glass?.alpha = autoHidden ? 0.02 : min(alpha, 1)
         // Above 1 the slider adds tint instead, so the strip
         // can get more opaque than plain glass.
         glass?.contentView.backgroundColor = UIColor.label
