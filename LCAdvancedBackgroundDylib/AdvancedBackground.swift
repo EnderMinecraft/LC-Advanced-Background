@@ -705,39 +705,6 @@ final class SwipeUpTarget: NSObject, UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
 
-    func gestureRecognizer(
-        _ g: UIGestureRecognizer,
-        shouldReceive touch: UITouch
-    ) -> Bool {
-        // Zone pan only starts in the bottom safe area; the
-        // edge pan keeps its system behavior.
-        guard g is UIPanGestureRecognizer,
-              !(g is UIScreenEdgePanGestureRecognizer)
-        else { return true }
-        guard let w = g.view as? UIWindow,
-              !NSStringFromClass(type(of: w)).contains("Keyboard")
-        else { return false }
-        let zone = max(w.safeAreaInsets.bottom, 24)
-        return touch.location(in: w).y > w.bounds.height - zone
-    }
-
-    private var zoneFired = false
-
-    @objc func handleZone(_ pan: UIPanGestureRecognizer) {
-        let t = pan.translation(in: pan.view)
-        if pan.state == .began { zoneFired = false }
-        if pan.state == .changed, !zoneFired,
-           t.y < -40, abs(t.y) > abs(t.x) * 2 {
-            zoneFired = true
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                CFNotificationName(
-                    (SwipeUpTest.notificationName + ".zone")
-                        as CFString),
-                nil, nil, true)
-        }
-    }
-
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
         SwipeUpTest.notePan(state: pan.state.rawValue)
         if pan.state == .ended,
@@ -823,6 +790,39 @@ final class SwipeUpGuestTarget: NSObject,
     ) -> Bool { true }
 
     private var fired = false
+
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    ) -> Bool {
+        // Zone pan only starts in the bottom safe area; the
+        // edge pan keeps its system behavior.
+        guard g is UIPanGestureRecognizer,
+              !(g is UIScreenEdgePanGestureRecognizer)
+        else { return true }
+        guard let w = g.view as? UIWindow,
+              !NSStringFromClass(type(of: w)).contains("Keyboard")
+        else { return false }
+        let zone = max(w.safeAreaInsets.bottom, 24)
+        return touch.location(in: w).y > w.bounds.height - zone
+    }
+
+    private var zoneFired = false
+
+    @objc func handleZone(_ pan: UIPanGestureRecognizer) {
+        let t = pan.translation(in: pan.view)
+        if pan.state == .began { zoneFired = false }
+        if pan.state == .changed, !zoneFired,
+           t.y < -40, abs(t.y) > abs(t.x) * 2 {
+            zoneFired = true
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName(
+                    (SwipeUpTest.notificationName + ".zone")
+                        as CFString),
+                nil, nil, true)
+        }
+    }
 
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
         let y = pan.translation(in: pan.view).y
