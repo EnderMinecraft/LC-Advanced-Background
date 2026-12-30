@@ -559,45 +559,84 @@ enum SwipeUpTest {
     private static var installed = false
     private static var queries = 0
     private static var lastReturn = "-"
-    private static var rootClass = "-"
-    private static var lastPan = "-"
     private static var notifies = 0
-    private static var zoneNotifies = 0
     private static var lastActive: Bool?
     private static var suppressed = false
+    private static var deferBottom = false
+    private static var lastToggleAt: CFTimeInterval = 0
+    private static var manager: NSObject?
+    private static var resignObservers: [NSObjectProtocol] = []
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.18 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.19 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
-            + "q\(queries) ret=\(lastReturn) "
-            + "edge=\(notifies) zone=\(zoneNotifies)"
+            + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
     }
 
-    static func noteNotify(manager: NSObject, zone: Bool = false) {
-        guard EntryMode.current != .strip else { return }
-        if zone { zoneNotifies += 1 } else { notifies += 1 }
-        refreshDiag()
-        // Ignore when the topmost entry is a floating window:
-        // its bottom edge is not the screen edge.
-        let topmost = RunningApps.shared.liveEntries()
-            .last { $0.view?.isHidden == false }
-        let fullscreen = topmost.map {
-            ($0.view?.bounds.width ?? 0)
-                >= UIScreen.main.bounds.width - 1
-        } ?? false
-        if fullscreen, !CardSwitcher.shared.isOpen {
-            // If the system also took this swipe, LC is heading
-            // to background; don't open internal cards then.
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + 0.25) {
-                guard UIApplication.shared.applicationState
-                        == .active,
-                      !CardSwitcher.shared.isOpen
-                else { return }
-                CardSwitcher.shared.show(manager: manager)
+    /// Frontmost running app by z-order, not list order.
+    static func frontIsFullscreen() -> Bool {
+        let front = RunningApps.shared.liveEntries()
+            .compactMap { e -> (UIView, Int)? in
+                guard let v = e.view, !v.isHidden,
+                      v.alpha > 0.01, v.window != nil,
+                      let i = v.superview?.subviews
+                        .firstIndex(of: v)
+                else { return nil }
+                return (v, i)
             }
+            .max { $0.1 < $1.1 }?.0
+        guard let front else { return false }
+        return CardSwitcher.isMaximized(front)
+    }
+
+    static func noteToggle() {
+        lastToggleAt = CACurrentMediaTime()
+    }
+
+    /// Single trigger entry from the guest.
+    static func fire() {
+        guard EntryMode.current != .strip,
+              let manager,
+              CACurrentMediaTime() - lastToggleAt > 0.4,
+              UIApplication.shared.applicationState == .active,
+              !CardSwitcher.shared.isOpen,
+              frontIsFullscreen()
+        else { return }
+        notifies += 1
+        noteToggle()
+        refreshDiag()
+        CardSwitcher.shared.show(manager: manager)
+        armResignRollback()
+    }
+
+    /// If the system also took this swipe, LC resigns active;
+    /// close internal cards instead of leaving both layers.
+    private static func armResignRollback() {
+        clearResignObservers()
+        let names: [NSNotification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIScene.willDeactivateNotification,
+        ]
+        for name in names {
+            resignObservers.append(
+                NotificationCenter.default.addObserver(
+                    forName: name, object: nil, queue: .main
+                ) { _ in
+                    CardSwitcher.shared.dismiss(animated: false)
+                    clearResignObservers()
+                })
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            clearResignObservers()
+        }
+    }
+
+    private static func clearResignObservers() {
+        for o in resignObservers {
+            NotificationCenter.default.removeObserver(o)
+        }
+        resignObservers = []
     }
 
     /// Toggle deferral off then on to reset the system's
@@ -612,241 +651,111 @@ enum SwipeUpTest {
         }
     }
 
-    /// Ask the system to re-query the deferral value; called on
-    /// the strip tick so fullscreen/switcher changes take effect.
+    private static func postMode() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(
+                (notificationName + (EntryMode.current == .both
+                    ? ".mode.on" : ".mode.off")) as CFString),
+            nil, nil, true)
+    }
+
+    /// Recompute cached deferral; notify system and guests
+    /// only on change (or when forced).
     static func refresh(force: Bool = false) {
         guard installed,
               let scene = UIApplication.shared.connectedScenes.first
                 as? UIWindowScene,
               let root = scene.windows.first?.rootViewController
         else { return }
-        rootClass = String(describing: type(of: root))
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName(
-                (notificationName + (EntryMode.current == .both
-                    ? ".mode.on" : ".mode.off")) as CFString),
-            nil, nil, true)
-        // Only notify on state change; polling every tick may
-        // destabilize the system's deferral handling.
         let active = EntryMode.current != .strip
-            && !RunningApps.shared.liveEntries().isEmpty
             && !CardSwitcher.shared.isOpen
+            && frontIsFullscreen()
+        deferBottom = active
         if force || active != lastActive {
             lastActive = active
-            refreshDiag()
             root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+            postMode()
+            refreshDiag()
         }
-        // The guest view covers the host window, so attach the
-        // edge pan to every window in the scene (new multitask
-        // windows appear over time).
-        for window in scene.windows {
-            let exists = window.gestureRecognizers?.contains {
-                $0 is UIScreenEdgePanGestureRecognizer
-                    && ($0 as? UIScreenEdgePanGestureRecognizer)?
-                        .edges == .bottom
-                    && $0.delegate === SwipeUpTarget.shared
-            } ?? false
-            if !exists {
-                let pan = UIScreenEdgePanGestureRecognizer(
-                    target: SwipeUpTarget.shared,
-                    action: #selector(SwipeUpTarget.handle(_:)))
-                pan.edges = .bottom
-                pan.delegate = SwipeUpTarget.shared
-                pan.cancelsTouchesInView = false
-                window.addGestureRecognizer(pan)
-            }
-        }
-        refreshDiag()
     }
 
     static func install(manager: NSObject) {
         guard !installed else { return }
         installed = true
+        self.manager = manager
         let selector = NSSelectorFromString(
             "preferredScreenEdgesDeferringSystemGestures")
-        // Hook the root controller's actual class (a hosting
-        // controller may override the base implementation) and
-        // the base class as fallback.
         var classes: [AnyClass] = [UIViewController.self]
         if let scene = UIApplication.shared.connectedScenes.first
             as? UIWindowScene,
-           let root = scene.windows.first?.rootViewController {
-            rootClass = String(describing: type(of: root))
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName(
-                (notificationName + (EntryMode.current == .both
-                    ? ".mode.on" : ".mode.off")) as CFString),
-            nil, nil, true)
-            if type(of: root) !== UIViewController.self {
-                classes.append(type(of: root))
-            }
+           let root = scene.windows.first?.rootViewController,
+           type(of: root) !== UIViewController.self {
+            classes.append(type(of: root))
         }
         for cls in classes {
             guard let method = class_getInstanceMethod(cls, selector)
             else { continue }
+            // Getter only reads the cached value.
             let replacement: @convention(block)
                 (AnyObject) -> UIRectEdge = { _ in
                 queries += 1
-                let active = !suppressed
-                    && EntryMode.current != .strip
-                    && !RunningApps.shared.liveEntries().isEmpty
-                    && !CardSwitcher.shared.isOpen
+                let active = !suppressed && deferBottom
                 lastReturn = active ? "bottom" : "none"
-                refreshDiag()
                 return active ? .bottom : []
             }
             if cls === UIViewController.self {
                 method_setImplementation(
                     method, imp_implementationWithBlock(replacement))
             } else {
-                // class_addMethod no-ops when the class already
-                // implements the method; replace instead.
                 class_replaceMethod(
                     cls, selector,
                     imp_implementationWithBlock(replacement),
                     method_getTypeEncoding(method))
             }
         }
-        SwipeUpTarget.shared.manager = manager
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
-            Unmanaged.passUnretained(SwipeUpTarget.shared)
-                .toOpaque(),
-            { _, observer, _, _, _ in
-                guard let observer else { return }
-                let target = Unmanaged<SwipeUpTarget>
-                    .fromOpaque(observer).takeUnretainedValue()
-                DispatchQueue.main.async {
-                    if let manager = target.manager {
-                        SwipeUpTest.noteNotify(manager: manager)
-                    }
-                }
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async { SwipeUpTest.fire() }
             },
             notificationName as CFString,
             nil, .deliverImmediately)
+        // New guests ask for the current mode.
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
-            Unmanaged.passUnretained(SwipeUpTarget.shared)
-                .toOpaque(),
-            { _, observer, _, _, _ in
-                guard let observer else { return }
-                let target = Unmanaged<SwipeUpTarget>
-                    .fromOpaque(observer).takeUnretainedValue()
-                DispatchQueue.main.async {
-                    if let manager = target.manager {
-                        SwipeUpTest.noteNotify(
-                            manager: manager, zone: true)
-                    }
-                }
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async { SwipeUpTest.postMode() }
             },
-            (notificationName + ".zone") as CFString,
+            (notificationName + ".hello") as CFString,
             nil, .deliverImmediately)
-        refreshDiag()
-    }
-
-    static func notePan(state: Int) {
-        let time = DateFormatter.localizedString(
-            from: Date(), dateStyle: .none, timeStyle: .medium)
-        lastPan = "\(state)@\(time)"
+        refresh(force: true)
         refreshDiag()
     }
 }
 
-final class SwipeUpTarget: NSObject, UIGestureRecognizerDelegate {
-    static let shared = SwipeUpTarget()
-    var manager: NSObject?
-    private override init() { super.init() }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { true }
-
-    private var overlayFired = false
-
-    @objc func handleOverlay(_ pan: UIPanGestureRecognizer) {
-        let t = pan.translation(in: pan.view)
-        if pan.state == .began { overlayFired = false }
-        if pan.state == .changed, !overlayFired,
-           t.y < -16, abs(t.y) > abs(t.x) * 2 {
-            overlayFired = true
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                CFNotificationName(
-                    (SwipeUpTest.notificationName + ".zone")
-                        as CFString),
-                nil, nil, true)
-        }
-        if pan.state == .ended, !overlayFired,
-           let overlay = pan.view,
-           let window = overlay.window {
-            // Forward the tap to the control underneath.
-            let point = pan.location(in: window)
-            overlay.isHidden = true
-            let hit = window.hitTest(point, with: nil)
-            overlay.isHidden = !SwipeUpGuest.modeOn
-            var view = hit
-            var forwarded = false
-            while let v = view {
-                if let control = v as? UIControl {
-                    control.sendActions(for: .touchUpInside)
-                    forwarded = true
-                    break
-                }
-                view = v.superview
-            }
-            if !forwarded, let hit {
-                // Custom tab bars: replay as touch events.
-                hit.touchesBegan([], with: nil)
-                hit.touchesEnded([], with: nil)
-            }
-        }
-    }
-
-    @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
-        SwipeUpTest.notePan(state: pan.state.rawValue)
-        if pan.state == .ended,
-           pan.translation(in: pan.view).y < -60,
-           let manager, !CardSwitcher.shared.isOpen {
-            CardSwitcher.shared.show(manager: manager)
-        }
-    }
-}
-
-
-/// Guest side of the swipe-up test: multitask guest touches go
-/// to the guest process, so the edge pan must be caught here
-/// (this copy runs from Tweaks/global) and forwarded to the
-/// host through a Darwin notification.
+/// Guest side: multitask guest touches go to the guest
+/// process, so the swipe is caught here (this copy runs from
+/// Tweaks/global) and forwarded to the host. One window-level
+/// pan only; no overlay view, so tab-bar taps are untouched.
 enum SwipeUpGuest {
     private static var installed = false
     static var modeOn = false
-    private static var overlays: [UIView] = []
-
-    static func setMode(_ on: Bool) {
-        modeOn = on
-        for o in overlays { o.isHidden = !on }
-    }
 
     static func install() {
         guard !installed else { return }
         installed = true
-        // Window may not exist yet at load; retry briefly.
         attach(retries: 20)
-        // Windows created later (in-guest popups) get the pan too.
-        for (suffix, on) in [(".mode.on", true),
-                             (".mode.off", false)] {
+        for suffix in [".mode.on", ".mode.off"] {
             CFNotificationCenterAddObserver(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 nil,
                 { _, _, name, _, _ in
                     let on = (name?.rawValue as String?)
                         .map { $0.hasSuffix(".mode.on") } ?? false
-                    DispatchQueue.main.async {
-                        SwipeUpGuest.setMode(on)
-                    }
+                    DispatchQueue.main.async { modeOn = on }
                 },
                 (SwipeUpTest.notificationName + suffix)
                     as CFString,
@@ -860,6 +769,20 @@ enum SwipeUpGuest {
                 add(to: window)
             }
         }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main
+        ) { _ in hello() }
+        hello()
+    }
+
+    private static func hello() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(
+                (SwipeUpTest.notificationName + ".hello")
+                    as CFString),
+            nil, nil, true)
     }
 
     private static func add(to window: UIWindow) {
@@ -868,40 +791,16 @@ enum SwipeUpGuest {
         let exists = window.gestureRecognizers?.contains {
             $0.delegate === SwipeUpGuestTarget.shared
         } ?? false
-        if !exists {
-            let edge = UIScreenEdgePanGestureRecognizer(
-                target: SwipeUpGuestTarget.shared,
-                action: #selector(SwipeUpGuestTarget.handle(_:)))
-            edge.edges = .bottom
-            edge.delegate = SwipeUpGuestTarget.shared
-            edge.cancelsTouchesInView = true
-            window.addGestureRecognizer(edge)
-            // Transparent capture strip over the bottom area:
-            // touches land here first, swipe-up triggers cards,
-            // taps are forwarded to the view underneath. This
-            // mirrors system-gesture arbitration in-process.
-            let overlay = UIView()
-            overlay.backgroundColor = .clear
-            overlay.isHidden = !modeOn
-            overlay.translatesAutoresizingMaskIntoConstraints = false
-            window.addSubview(overlay)
-            NSLayoutConstraint.activate([
-                overlay.leadingAnchor.constraint(
-                    equalTo: window.leadingAnchor),
-                overlay.trailingAnchor.constraint(
-                    equalTo: window.trailingAnchor),
-                overlay.bottomAnchor.constraint(
-                    equalTo: window.bottomAnchor),
-                overlay.heightAnchor.constraint(equalToConstant: 64),
-            ])
-            let pan = UIPanGestureRecognizer(
-                target: SwipeUpGuestTarget.shared,
-                action: #selector(
-                    SwipeUpGuestTarget.handleOverlay(_:)))
-            pan.delegate = SwipeUpGuestTarget.shared
-            overlay.addGestureRecognizer(pan)
-            overlays.append(overlay)
-        }
+        guard !exists else { return }
+        let pan = UIPanGestureRecognizer(
+            target: SwipeUpGuestTarget.shared,
+            action: #selector(SwipeUpGuestTarget.handleZone(_:)))
+        pan.delegate = SwipeUpGuestTarget.shared
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delaysTouchesBegan = false
+        pan.delaysTouchesEnded = false
+        window.addGestureRecognizer(pan)
     }
 
     private static func attach(retries: Int) {
@@ -921,6 +820,8 @@ enum SwipeUpGuest {
 final class SwipeUpGuestTarget: NSObject,
     UIGestureRecognizerDelegate {
     static let shared = SwipeUpGuestTarget()
+    static let zoneHeight: CGFloat = 64
+    private var fired = false
     private override init() { super.init() }
 
     func gestureRecognizer(
@@ -928,93 +829,34 @@ final class SwipeUpGuestTarget: NSObject,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
 
-    private var fired = false
-
     func gestureRecognizer(
         _ g: UIGestureRecognizer,
         shouldReceive touch: UITouch
     ) -> Bool {
-        // Zone pan only starts in the bottom safe area; the
-        // edge pan keeps its system behavior.
-        guard g is UIPanGestureRecognizer,
-              !(g is UIScreenEdgePanGestureRecognizer)
-        else { return true }
-        guard let w = g.view as? UIWindow,
+        guard SwipeUpGuest.modeOn,
+              let w = g.view as? UIWindow,
               !NSStringFromClass(type(of: w)).contains("Keyboard")
         else { return false }
-        let zone = max(w.safeAreaInsets.bottom, 24)
-        return touch.location(in: w).y > w.bounds.height - zone
+        return touch.location(in: w).y
+            >= w.bounds.height - Self.zoneHeight
     }
 
-    private var zoneFired = false
+    func gestureRecognizerShouldBegin(
+        _ g: UIGestureRecognizer
+    ) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer
+        else { return true }
+        let v = pan.velocity(in: pan.view)
+        return v.y < 0 && abs(v.y) > abs(v.x)
+    }
 
     @objc func handleZone(_ pan: UIPanGestureRecognizer) {
         let t = pan.translation(in: pan.view)
-        if pan.state == .began { zoneFired = false }
-        if pan.state == .changed, !zoneFired,
-           t.y < -16, abs(t.y) > abs(t.x) * 2 {
-            zoneFired = true
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                CFNotificationName(
-                    (SwipeUpTest.notificationName + ".zone")
-                        as CFString),
-                nil, nil, true)
-        }
-    }
-
-    private var overlayFired = false
-
-    @objc func handleOverlay(_ pan: UIPanGestureRecognizer) {
-        let t = pan.translation(in: pan.view)
-        if pan.state == .began { overlayFired = false }
-        if pan.state == .changed, !overlayFired,
-           t.y < -16, abs(t.y) > abs(t.x) * 2 {
-            overlayFired = true
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                CFNotificationName(
-                    (SwipeUpTest.notificationName + ".zone")
-                        as CFString),
-                nil, nil, true)
-        }
-        if pan.state == .ended, !overlayFired,
-           let overlay = pan.view,
-           let window = overlay.window {
-            // Forward the tap to the control underneath.
-            let point = pan.location(in: window)
-            overlay.isHidden = true
-            let hit = window.hitTest(point, with: nil)
-            overlay.isHidden = !SwipeUpGuest.modeOn
-            var view = hit
-            var forwarded = false
-            while let v = view {
-                if let control = v as? UIControl {
-                    control.sendActions(for: .touchUpInside)
-                    forwarded = true
-                    break
-                }
-                view = v.superview
-            }
-            if !forwarded, let hit {
-                // Custom tab bars: replay as touch events.
-                hit.touchesBegan([], with: nil)
-                hit.touchesEnded([], with: nil)
-            }
-        }
-    }
-
-    @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
-        let y = pan.translation(in: pan.view).y
         let v = pan.velocity(in: pan.view).y
         if pan.state == .began { fired = false }
-        if pan.state == .cancelled {
-            NSLog("[LCAB] pan cancelled y=%.0f", y)
-        }
-        // Fire mid-gesture; .ended fallback catches fast swipes
-        // whose .changed never crossed the threshold in time.
-        let hit = (pan.state == .changed && y < -20)
-            || (pan.state == .ended && (y < -20 || v < -500))
+        let hit = (pan.state == .changed && t.y < -24
+                && abs(t.y) > abs(t.x) * 2)
+            || (pan.state == .ended && (t.y < -20 || v < -500))
         if hit, !fired {
             fired = true
             CFNotificationCenterPostNotification(
