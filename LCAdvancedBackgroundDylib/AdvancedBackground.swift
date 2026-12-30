@@ -570,7 +570,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.22 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.23 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
     }
@@ -853,6 +853,27 @@ final class SwipeUpGuestTarget: NSObject,
         else { return false }
         if g.numberOfTouches == 0 { self.touch = touch }
         return true
+    }
+
+    /// Tab-bar recognizers wait for our verdict (bounded by
+    /// the hold window) so press animations don't play.
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        guard Self.isGuestRecognizer(other),
+              var v = other.view
+        else { return false }
+        while true {
+            if v is UITabBar || v is UIToolbar
+                || NSStringFromClass(type(of: v))
+                    .contains("TabBar") {
+                return true
+            }
+            guard let superview = v.superview
+            else { return false }
+            v = superview
+        }
     }
 
     func gestureRecognizerShouldBegin(
