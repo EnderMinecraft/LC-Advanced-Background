@@ -393,6 +393,11 @@ final class EdgeDockHook: NSObject {
     @objc func ed_removeRunningApp(_ appUUID: String) {
         let manager = self as NSObject
         RunningApps.shared.unregister(uuid: appUUID)
+        // Every close path (card, official button, crash) ends
+        // here; clear per-app state so a reopened container
+        // (same UUID) starts clean.
+        CardSwitcher.forget(appUUID)
+        FloatingOrb.shared.forget(appUUID)
         let selector = NSSelectorFromString("ed_removeRunningApp:")
         guard let method = class_getInstanceMethod(
             type(of: manager), selector) else { return }
@@ -539,6 +544,7 @@ enum SwipeUpTest {
     private static var rootClass = "-"
     private static var lastPan = "-"
     private static var notifies = 0
+    private static var lastActive: Bool?
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
@@ -563,7 +569,14 @@ enum SwipeUpTest {
               let root = scene.windows.first?.rootViewController
         else { return }
         rootClass = String(describing: type(of: root))
-        root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        // Only notify on state change; polling every tick may
+        // destabilize the system's deferral handling.
+        let active = !RunningApps.shared.liveEntries().isEmpty
+            && !CardSwitcher.shared.isOpen
+        if active != lastActive {
+            lastActive = active
+            root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        }
         // The guest view covers the host window, so attach the
         // edge pan to every window in the scene (new multitask
         // windows appear over time).
@@ -620,7 +633,9 @@ enum SwipeUpTest {
                 method_setImplementation(
                     method, imp_implementationWithBlock(replacement))
             } else {
-                class_addMethod(
+                // class_addMethod no-ops when the class already
+                // implements the method; replace instead.
+                class_replaceMethod(
                     cls, selector,
                     imp_implementationWithBlock(replacement),
                     method_getTypeEncoding(method))
@@ -687,6 +702,30 @@ enum SwipeUpGuest {
         installed = true
         // Window may not exist yet at load; retry briefly.
         attach(retries: 20)
+        // Windows created later (in-guest popups) get the pan too.
+        NotificationCenter.default.addObserver(
+            forName: UIWindow.didBecomeVisibleNotification,
+            object: nil, queue: .main
+        ) { note in
+            if let window = note.object as? UIWindow {
+                add(to: window)
+            }
+        }
+    }
+
+    private static func add(to window: UIWindow) {
+        let exists = window.gestureRecognizers?.contains {
+            $0.delegate === SwipeUpGuestTarget.shared
+        } ?? false
+        if !exists {
+            let pan = UIScreenEdgePanGestureRecognizer(
+                target: SwipeUpGuestTarget.shared,
+                action: #selector(SwipeUpGuestTarget.handle(_:)))
+            pan.edges = .bottom
+            pan.delegate = SwipeUpGuestTarget.shared
+            pan.cancelsTouchesInView = false
+            window.addGestureRecognizer(pan)
+        }
     }
 
     private static func attach(retries: Int) {
@@ -698,21 +737,7 @@ enum SwipeUpGuest {
                 attach(retries: retries - 1)
                 return
             }
-            for window in windows {
-                let exists = window.gestureRecognizers?.contains {
-                    $0.delegate === SwipeUpGuestTarget.shared
-                } ?? false
-                if !exists {
-                    let pan = UIScreenEdgePanGestureRecognizer(
-                        target: SwipeUpGuestTarget.shared,
-                        action: #selector(
-                            SwipeUpGuestTarget.handle(_:)))
-                    pan.edges = .bottom
-                    pan.delegate = SwipeUpGuestTarget.shared
-                    pan.cancelsTouchesInView = false
-                    window.addGestureRecognizer(pan)
-                }
-            }
+            for window in windows { add(to: window) }
         }
     }
 }
@@ -730,12 +755,17 @@ final class SwipeUpGuestTarget: NSObject,
     private var fired = false
 
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
+        let y = pan.translation(in: pan.view).y
+        let v = pan.velocity(in: pan.view).y
         if pan.state == .began { fired = false }
-        // Fire mid-gesture: waiting for .ended lets the system
-        // spend its second-chance home gesture first on fast
-        // swipes.
-        if pan.state == .changed, !fired,
-           pan.translation(in: pan.view).y < -36 {
+        if pan.state == .cancelled {
+            NSLog("[LCAB] pan cancelled y=%.0f", y)
+        }
+        // Fire mid-gesture; .ended fallback catches fast swipes
+        // whose .changed never crossed the threshold in time.
+        let hit = (pan.state == .changed && y < -20)
+            || (pan.state == .ended && (y < -20 || v < -500))
+        if hit, !fired {
             fired = true
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),

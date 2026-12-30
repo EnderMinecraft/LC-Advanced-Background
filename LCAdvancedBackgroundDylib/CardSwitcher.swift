@@ -77,12 +77,24 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     // MARK: - Presentation
 
+    /// Clear all per-app state when an app closes, whichever
+    /// path closed it.
+    static func forget(_ uuid: String) {
+        locked.remove(uuid)
+        paused.remove(uuid)
+        barVerified.remove(uuid)
+        barRetry[uuid] = nil
+        SwitcherCardView.snapshots[uuid] = nil
+        if pinnedFrontUUID == uuid { pinnedFrontUUID = nil }
+    }
+
     func show(manager: NSObject) {
         guard window == nil else { return }
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first else { return }
         self.manager = manager
         isOpen = true
+        SwipeUpTest.refresh()
 
         let window = UIWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(
@@ -198,6 +210,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     func dismiss(animated: Bool = true) {
         guard let window else { return }
         isOpen = false
+        SwipeUpTest.refresh()
         let finish = {
             window.isHidden = true
             if self.window === window {

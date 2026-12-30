@@ -39,6 +39,8 @@ final class FloatingOrb: NSObject {
     private var stripH: CGFloat { pref(StripKey.height, 96) }
     private var hitW: CGFloat { max(34, stripW + 14) }
 
+    func forget(_ uuid: String) { windowedUUIDs.remove(uuid) }
+
     func start(manager: NSObject) {
         self.manager = manager
         timer?.invalidate()
@@ -357,7 +359,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.9.6 " + SwipeUpTest.diag
+        logLabel.text = "v0.9.7 " + SwipeUpTest.diag
         /* diagnostics
             + (CardSwitcher.mirrorStatus.isEmpty
                 ? "" : " " + CardSwitcher.mirrorStatus)
