@@ -54,6 +54,7 @@ final class FloatingOrb: NSObject {
 
     private func refresh() {
         guard let manager else { return }
+        SwipeUpTest.refresh()
         // Keep the official dock collapsed and out of sight; the
         // strip replaces it as the entry point.
         if (manager.value(forKey: "isCollapsed") as? Bool) == false {

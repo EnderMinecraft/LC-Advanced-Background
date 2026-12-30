@@ -528,36 +528,73 @@ enum SnapHook {
 /// v0.9.1 [test] swipe-up experiment: defer the bottom system
 /// gesture while a multitask app is fullscreen, and catch the
 /// deferred edge pan to open the card switcher. Diagnostic is
-/// surfaced in the strip settings panel footer.
+/// surfaced in the strip settings panel footer: query count,
+/// last returned edges, root controller class, last edge pan.
 enum SwipeUpTest {
     static var diag = "swipe: not installed"
-    private static var originalIMP: IMP?
     private static var installed = false
+    private static var queries = 0
+    private static var lastReturn = "-"
+    private static var rootClass = "-"
+    private static var lastPan = "-"
+
+    private static func refreshDiag() {
+        diag = "swipe q\(queries) ret=\(lastReturn) "
+            + "root=\(rootClass) pan=\(lastPan)"
+    }
+
+    /// Ask the system to re-query the deferral value; called on
+    /// the strip tick so fullscreen/switcher changes take effect.
+    static func refresh() {
+        guard installed,
+              let scene = UIApplication.shared.connectedScenes.first
+                as? UIWindowScene,
+              let root = scene.windows.first?.rootViewController
+        else { return }
+        rootClass = String(describing: type(of: root))
+        root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        refreshDiag()
+    }
 
     static func install(manager: NSObject) {
         guard !installed else { return }
         installed = true
         let selector = NSSelectorFromString(
             "preferredScreenEdgesDeferringSystemGestures")
-        guard let method = class_getInstanceMethod(
-            UIViewController.self, selector) else {
-            diag = "swipe: no method"
-            return
-        }
-        originalIMP = method_getImplementation(method)
-        typealias EdgesIMP = @convention(c)
-            (AnyObject, Selector) -> UIRectEdge
-        let replacement: @convention(block)
-            (AnyObject) -> UIRectEdge = { _ in
-            if !RunningApps.shared.liveEntries().isEmpty,
-               !CardSwitcher.shared.isOpen {
-                return .bottom
+        // Hook the root controller's actual class (a hosting
+        // controller may override the base implementation) and
+        // the base class as fallback.
+        var classes: [AnyClass] = [UIViewController.self]
+        if let scene = UIApplication.shared.connectedScenes.first
+            as? UIWindowScene,
+           let root = scene.windows.first?.rootViewController {
+            rootClass = String(describing: type(of: root))
+            if type(of: root) !== UIViewController.self {
+                classes.append(type(of: root))
             }
-            return []
         }
-        method_setImplementation(
-            method, imp_implementationWithBlock(replacement))
-        // Catch the deferred bottom-edge pan on the host window.
+        for cls in classes {
+            guard let method = class_getInstanceMethod(cls, selector)
+            else { continue }
+            let replacement: @convention(block)
+                (AnyObject) -> UIRectEdge = { _ in
+                queries += 1
+                let active = !RunningApps.shared.liveEntries()
+                    .isEmpty && !CardSwitcher.shared.isOpen
+                lastReturn = active ? "bottom" : "none"
+                refreshDiag()
+                return active ? .bottom : []
+            }
+            if cls === UIViewController.self {
+                method_setImplementation(
+                    method, imp_implementationWithBlock(replacement))
+            } else {
+                class_addMethod(
+                    cls, selector,
+                    imp_implementationWithBlock(replacement),
+                    method_getTypeEncoding(method))
+            }
+        }
         if let scene = UIApplication.shared.connectedScenes.first
             as? UIWindowScene,
            let window = scene.windows.first {
@@ -567,10 +604,15 @@ enum SwipeUpTest {
             pan.edges = .bottom
             SwipeUpTarget.shared.manager = manager
             window.addGestureRecognizer(pan)
-            diag = "swipe: defer installed"
-        } else {
-            diag = "swipe: no window"
         }
+        refreshDiag()
+    }
+
+    static func notePan(state: Int) {
+        let time = DateFormatter.localizedString(
+            from: Date(), dateStyle: .none, timeStyle: .medium)
+        lastPan = "\(state)@\(time)"
+        refreshDiag()
     }
 }
 
@@ -580,9 +622,7 @@ final class SwipeUpTarget: NSObject {
     private override init() { super.init() }
 
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
-        let time = DateFormatter.localizedString(
-            from: Date(), dateStyle: .none, timeStyle: .medium)
-        SwipeUpTest.diag = "swipe: edge pan \(pan.state.rawValue) \(time)"
+        SwipeUpTest.notePan(state: pan.state.rawValue)
         if pan.state == .ended,
            pan.translation(in: pan.view).y < -60,
            let manager, !CardSwitcher.shared.isOpen {
