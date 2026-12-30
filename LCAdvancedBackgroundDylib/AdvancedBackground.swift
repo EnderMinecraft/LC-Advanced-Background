@@ -567,8 +567,10 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "swipe q\(queries) ret=\(lastReturn) "
-            + "pan=\(lastPan) edge=\(notifies) zone=\(zoneNotifies)"
+        diag = "v0.9.14 mode=\(EntryMode.current.rawValue) "
+            + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
+            + "q\(queries) ret=\(lastReturn) "
+            + "edge=\(notifies) zone=\(zoneNotifies)"
     }
 
     static func noteNotify(manager: NSObject, zone: Bool = false) {
@@ -604,6 +606,7 @@ enum SwipeUpTest {
             && !CardSwitcher.shared.isOpen
         if force || active != lastActive {
             lastActive = active
+            refreshDiag()
             root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         }
         // The guest view covers the host window, so attach the
