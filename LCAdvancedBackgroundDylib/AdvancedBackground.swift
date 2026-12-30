@@ -727,9 +727,16 @@ final class SwipeUpGuestTarget: NSObject,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
 
+    private var fired = false
+
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
-        if pan.state == .ended,
-           pan.translation(in: pan.view).y < -60 {
+        if pan.state == .began { fired = false }
+        // Fire mid-gesture: waiting for .ended lets the system
+        // spend its second-chance home gesture first on fast
+        // swipes.
+        if pan.state == .changed, !fired,
+           pan.translation(in: pan.view).y < -36 {
+            fired = true
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 CFNotificationName(
