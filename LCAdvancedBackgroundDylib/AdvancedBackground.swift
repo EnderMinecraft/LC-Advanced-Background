@@ -748,19 +748,28 @@ enum SwipeUpGuest {
         guard !installed else { return }
         installed = true
         attach(retries: 20)
-        for suffix in [".mode.on", ".mode.off"] {
-            CFNotificationCenterAddObserver(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                nil,
-                { _, _, name, _, _ in
-                    let on = (name?.rawValue as String?)
-                        .map { $0.hasSuffix(".mode.on") } ?? false
-                    DispatchQueue.main.async { modeOn = on }
-                },
-                (SwipeUpTest.notificationName + suffix)
-                    as CFString,
-                nil, .deliverImmediately)
-        }
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    SwipeUpGuest.modeOn = true
+                }
+            },
+            (SwipeUpTest.notificationName + ".mode.on")
+                as CFString,
+            nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    SwipeUpGuest.modeOn = false
+                }
+            },
+            (SwipeUpTest.notificationName + ".mode.off")
+                as CFString,
+            nil, .deliverImmediately)
         NotificationCenter.default.addObserver(
             forName: UIWindow.didBecomeVisibleNotification,
             object: nil, queue: .main
