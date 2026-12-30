@@ -1,5 +1,6 @@
 import ObjectiveC
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // LC高级后台 (LCEdgeDock) — auto-collapse the official multitask dock, and
 // replace its expanded state with a card-style app switcher.
@@ -569,7 +570,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.21 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.22 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
     }
@@ -801,13 +802,13 @@ enum SwipeUpGuest {
             $0.delegate === SwipeUpGuestTarget.shared
         } ?? false
         guard !exists else { return }
-        let pan = UIPanGestureRecognizer(
+        let pan = SwipeZonePan(
             target: SwipeUpGuestTarget.shared,
             action: #selector(SwipeUpGuestTarget.handleZone(_:)))
         pan.delegate = SwipeUpGuestTarget.shared
         pan.maximumNumberOfTouches = 1
         pan.cancelsTouchesInView = true
-        pan.delaysTouchesBegan = false
+        pan.delaysTouchesBegan = true
         pan.delaysTouchesEnded = true
         window.addGestureRecognizer(pan)
     }
@@ -906,5 +907,52 @@ final class SwipeUpGuestTarget: NSObject,
             return false
         }
         return !(g.view is UIWindow)
+    }
+}
+
+
+/// Zone pan that briefly holds touches (like scroll view
+/// delaysContentTouches) so tab-bar press animations don't
+/// play before the swipe is recognized. Times out to failure,
+/// handing the touch back to the guest.
+final class SwipeZonePan: UIPanGestureRecognizer {
+    var holdWindow: TimeInterval = 0.12
+    private var start: CGPoint = .zero
+    private var timeout: DispatchWorkItem?
+
+    override func touchesBegan(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        super.touchesBegan(touches, with: event)
+        guard state == .possible, let t = touches.first
+        else { return }
+        start = t.location(in: view)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.state == .possible
+            else { return }
+            self.state = .failed
+        }
+        timeout = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + holdWindow, execute: work)
+    }
+
+    override func touchesMoved(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        super.touchesMoved(touches, with: event)
+        guard state == .possible, let t = touches.first
+        else { return }
+        let p = t.location(in: view)
+        let dx = p.x - start.x, dy = p.y - start.y
+        if dy > 4 || (abs(dx) > 10 && abs(dx) > abs(dy)) {
+            state = .failed
+        }
+    }
+
+    override func reset() {
+        super.reset()
+        timeout?.cancel()
+        timeout = nil
     }
 }
