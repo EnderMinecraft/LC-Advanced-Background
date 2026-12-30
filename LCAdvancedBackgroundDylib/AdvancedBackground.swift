@@ -599,7 +599,7 @@ enum SwipeUpTest {
     static func fire() {
         guard EntryMode.current != .strip,
               let manager,
-              CACurrentMediaTime() - lastToggleAt > 0.4,
+              CACurrentMediaTime() - lastToggleAt > GestureParams.hostValue("cool"),
               UIApplication.shared.applicationState == .active,
               !CardSwitcher.shared.isOpen,
               frontIsFullscreen()
@@ -628,7 +628,7 @@ enum SwipeUpTest {
                     clearResignObservers()
                 })
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + GestureParams.hostValue("rollback")) {
             clearResignObservers()
         }
     }
@@ -646,7 +646,7 @@ enum SwipeUpTest {
         guard EntryMode.current != .strip else { return }
         suppressed = true
         refresh(force: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + GestureParams.hostValue("reset")) {
             suppressed = false
             refresh(force: true)
         }
@@ -728,10 +728,24 @@ enum SwipeUpTest {
             CFNotificationCenterGetDarwinNotifyCenter(),
             nil,
             { _, _, _, _, _ in
-                DispatchQueue.main.async { SwipeUpTest.postMode() }
+                DispatchQueue.main.async {
+                    SwipeUpTest.postMode()
+                    GestureParams.publishAll()
+                }
             },
             (notificationName + ".hello") as CFString,
             nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    Calibration.receive()
+                }
+            },
+            "com.jhon.lcab.calib" as CFString,
+            nil, .deliverImmediately)
+        GestureParams.publishAll()
         refresh(force: true)
         refreshDiag()
     }
@@ -830,9 +844,11 @@ enum SwipeUpGuest {
 final class SwipeUpGuestTarget: NSObject,
     UIGestureRecognizerDelegate {
     static let shared = SwipeUpGuestTarget()
-    static let zoneHeight: CGFloat = 64
+    static var zoneHeight: CGFloat { CGFloat(GestureParams.value("zone")) }
     private var fired = false
     private weak var touch: UITouch?
+    private var calibStart: CGFloat = 0
+    private var calibPeakVel: CGFloat = 0
     private override init() { super.init() }
 
     func gestureRecognizer(
@@ -851,7 +867,12 @@ final class SwipeUpGuestTarget: NSObject,
         guard touch.location(in: w).y
             >= w.bounds.height - Self.zoneHeight
         else { return false }
-        if g.numberOfTouches == 0 { self.touch = touch }
+        if g.numberOfTouches == 0 {
+            self.touch = touch
+            calibStart = w.bounds.height
+                - touch.location(in: w).y
+            calibPeakVel = 0
+        }
         return true
     }
 
@@ -882,19 +903,33 @@ final class SwipeUpGuestTarget: NSObject,
         guard let pan = g as? UIPanGestureRecognizer
         else { return true }
         let t = pan.translation(in: pan.view)
-        return t.y < 0 && abs(t.y) > abs(t.x) * 1.7
+        return t.y < 0 && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio"))
     }
 
     @objc func handleZone(_ pan: UIPanGestureRecognizer) {
         let t = pan.translation(in: pan.view)
         let v = pan.velocity(in: pan.view).y
+        calibPeakVel = min(calibPeakVel, v)
         if pan.state == .began {
             fired = false
             stealTouch(from: pan)
         }
-        let hit = (pan.state == .changed && t.y < -24
+        if pan.state == .ended || pan.state == .cancelled {
+            Calibration.send(
+                start: calibStart, travel: -t.y,
+                vel: calibPeakVel,
+                ratio: abs(t.x) > 1
+                    ? abs(t.y) / abs(t.x) : 9,
+                fired: fired)
+        }
+        let hit = (pan.state == .changed
+                && t.y < -CGFloat(GestureParams.value("dist"))
                 && abs(t.y) > abs(t.x) * 2)
-            || (pan.state == .ended && (t.y < -20 || v < -500))
+            || (pan.state == .ended
+                && (t.y < -CGFloat(
+                        GestureParams.value("fallback"))
+                    || v < -CGFloat(
+                        GestureParams.value("vel"))))
         if hit, !fired {
             fired = true
             CFNotificationCenterPostNotification(
@@ -937,7 +972,7 @@ final class SwipeUpGuestTarget: NSObject,
 /// play before the swipe is recognized. Times out to failure,
 /// handing the touch back to the guest.
 final class SwipeZonePan: UIPanGestureRecognizer {
-    var holdWindow: TimeInterval = 0.12
+    var holdWindow: TimeInterval { GestureParams.value("hold") }
     private var start: CGPoint = .zero
     private var timeout: DispatchWorkItem?
 
@@ -966,7 +1001,10 @@ final class SwipeZonePan: UIPanGestureRecognizer {
         else { return }
         let p = t.location(in: view)
         let dx = p.x - start.x, dy = p.y - start.y
-        if dy > 4 || (abs(dx) > 10 && abs(dx) > abs(dy)) {
+        if dy > CGFloat(GestureParams.value("dfail"))
+            || (abs(dx) > CGFloat(
+                    GestureParams.value("hfail"))
+                && abs(dx) > abs(dy)) {
             state = .failed
         }
     }

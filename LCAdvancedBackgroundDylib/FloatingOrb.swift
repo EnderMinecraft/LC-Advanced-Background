@@ -140,7 +140,7 @@ final class FloatingOrb: NSObject {
         // saved edge mid-gesture.
         let shouldHide = autoHideOn && panel == nil
             && !isDragging
-            && Date().timeIntervalSince(lastInteract) > 3
+            && Date().timeIntervalSince(lastInteract) > GestureParams.hostValue("hideDelay")
         if shouldHide != autoHidden {
             autoHidden = shouldHide
             lastFrame = .null
@@ -189,10 +189,13 @@ final class FloatingOrb: NSObject {
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
         let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
         let landscape = screen.width > screen.height
+        let hideW = CGFloat(GestureParams.hostValue("hideW"))
+        let hideH = CGFloat(GestureParams.hostValue("hideH"))
         let effW = autoHidden
-            ? (landscape ? 24 : 32) : hitW
+            ? (landscape ? hideW * 0.75 : hideW) : hitW
         let effH = autoHidden
-            ? max(stripH, landscape ? 100 : 140) : stripH
+            ? max(stripH,
+                  landscape ? hideH * 0.7 : hideH) : stripH
         let x = onRight ? screen.width - effW : 0
         let y = min(max(screen.height * CGFloat(yRatio)
                             - effH / 2, 80),
@@ -422,6 +425,14 @@ final class FloatingOrb: NSObject {
             }, for: .valueChanged)
         hideRow.addArrangedSubview(hideSwitch)
         stack.addArrangedSubview(hideRow)
+        let paramButton = UIButton(type: .system)
+        paramButton.setTitle(
+            L10n.isChinese ? "手势参数 ›" : "Gesture Params ›",
+            for: .normal)
+        paramButton.addAction(UIAction { [weak self] _ in
+            self?.showParamsPanel()
+        }, for: .touchUpInside)
+        stack.addArrangedSubview(paramButton)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
@@ -447,6 +458,114 @@ final class FloatingOrb: NSObject {
         stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
+        panelWindow.rootViewController = vc
+        panelWindow.isHidden = false
+        panel = panelWindow
+    }
+
+    private func showParamsPanel() {
+        guard let scene = window?.windowScene else { return }
+        closePanel()
+        let panelWindow = UIWindow(windowScene: scene)
+        panelWindow.windowLevel = .alert - 1
+        let vc = UIViewController()
+        let bg = UIButton(
+            frame: vc.view.bounds,
+            primaryAction: UIAction { [weak self] _ in
+                self?.closePanel()
+            })
+        bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        bg.backgroundColor = UIColor.black
+            .withAlphaComponent(0.2)
+        vc.view.addSubview(bg)
+        let card = Self.makeGlass(radius: 24)
+        let size = vc.view.bounds.size
+        card.frame = CGRect(
+            x: (size.width - 320) / 2, y: 60,
+            width: 320, height: size.height - 120)
+        card.autoresizingMask = [.flexibleHeight]
+        vc.view.addSubview(card)
+        let scroll = UIScrollView(frame: card.bounds
+            .insetBy(dx: 20, dy: 14))
+        scroll.autoresizingMask = [.flexibleWidth,
+                                   .flexibleHeight]
+        card.contentView.addSubview(scroll)
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.frame = CGRect(
+            x: 0, y: 0, width: scroll.bounds.width,
+            height: 10)
+        scroll.addSubview(stack)
+        for (gi, group) in GestureParams.groups.enumerated() {
+            let header = UILabel()
+            header.text = L10n.isChinese ? group.0 : group.1
+            header.font = .boldSystemFont(ofSize: 15)
+            stack.addArrangedSubview(header)
+            for def in GestureParams.defs
+            where def.group == gi {
+                let label = UILabel()
+                label.font = .systemFont(ofSize: 13)
+                let slider = UISlider()
+                slider.minimumValue = Float(def.lo)
+                slider.maximumValue = Float(def.hi)
+                slider.value = Float(
+                    GestureParams.hostValue(def.key))
+                let render = { [weak label, weak slider] in
+                    guard let label, let slider else { return }
+                    let name = L10n.isChinese
+                        ? def.zh : def.en
+                    label.text = name + ": "
+                        + String(format: "%g",
+                                 Double(slider.value))
+                }
+                render()
+                slider.addAction(
+                    UIAction { [weak slider] _ in
+                        guard let slider else { return }
+                        let snapped = (Double(slider.value)
+                            / def.step).rounded() * def.step
+                        slider.value = Float(snapped)
+                        GestureParams.setHostValue(
+                            def.key, snapped)
+                        render()
+                    }, for: .valueChanged)
+                stack.addArrangedSubview(label)
+                stack.addArrangedSubview(slider)
+            }
+        }
+        let calibLabel = UILabel()
+        calibLabel.numberOfLines = 0
+        calibLabel.font = .systemFont(ofSize: 13)
+        calibLabel.text = Calibration.suggestionText(
+            chinese: L10n.isChinese)
+        stack.addArrangedSubview(calibLabel)
+        let applyButton = UIButton(type: .system)
+        applyButton.setTitle(
+            L10n.isChinese ? "应用校准建议"
+                : "Apply Suggestion", for: .normal)
+        applyButton.addAction(UIAction { [weak self] _ in
+            Calibration.applySuggestion()
+            self?.showParamsPanel()
+        }, for: .touchUpInside)
+        stack.addArrangedSubview(applyButton)
+        let resetButton = UIButton(type: .system)
+        resetButton.setTitle(
+            L10n.isChinese ? "恢复默认" : "Reset Defaults",
+            for: .normal)
+        resetButton.addAction(UIAction { [weak self] _ in
+            GestureParams.resetDefaults()
+            self?.showParamsPanel()
+        }, for: .touchUpInside)
+        stack.addArrangedSubview(resetButton)
+        let fit = stack.systemLayoutSizeFitting(
+            CGSize(width: scroll.bounds.width,
+                   height: UIView
+                       .layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel)
+        stack.frame.size.height = fit.height
+        scroll.contentSize = fit
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
         panel = panelWindow
