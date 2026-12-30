@@ -568,7 +568,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.17 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.18 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) "
             + "edge=\(notifies) zone=\(zoneNotifies)"
@@ -587,7 +587,16 @@ enum SwipeUpTest {
                 >= UIScreen.main.bounds.width - 1
         } ?? false
         if fullscreen, !CardSwitcher.shared.isOpen {
-            CardSwitcher.shared.show(manager: manager)
+            // If the system also took this swipe, LC is heading
+            // to background; don't open internal cards then.
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + 0.25) {
+                guard UIApplication.shared.applicationState
+                        == .active,
+                      !CardSwitcher.shared.isOpen
+                else { return }
+                CardSwitcher.shared.show(manager: manager)
+            }
         }
     }
 
@@ -779,12 +788,19 @@ final class SwipeUpTarget: NSObject, UIGestureRecognizerDelegate {
             let hit = window.hitTest(point, with: nil)
             overlay.isHidden = !SwipeUpGuest.modeOn
             var view = hit
+            var forwarded = false
             while let v = view {
                 if let control = v as? UIControl {
                     control.sendActions(for: .touchUpInside)
+                    forwarded = true
                     break
                 }
                 view = v.superview
+            }
+            if !forwarded, let hit {
+                // Custom tab bars: replay as touch events.
+                hit.touchesBegan([], with: nil)
+                hit.touchesEnded([], with: nil)
             }
         }
     }
@@ -860,16 +876,6 @@ enum SwipeUpGuest {
             edge.delegate = SwipeUpGuestTarget.shared
             edge.cancelsTouchesInView = true
             window.addGestureRecognizer(edge)
-            // Bottom safe-area zone pan for comparison: the
-            // system edge zone is very narrow.
-            let zone = UIPanGestureRecognizer(
-                target: SwipeUpGuestTarget.shared,
-                action: #selector(
-                    SwipeUpGuestTarget.handleZone(_:)))
-            zone.delegate = SwipeUpGuestTarget.shared
-            zone.cancelsTouchesInView = true
-            zone.delaysTouchesBegan = true
-            window.addGestureRecognizer(zone)
             // Transparent capture strip over the bottom area:
             // touches land here first, swipe-up triggers cards,
             // taps are forwarded to the view underneath. This
@@ -981,12 +987,19 @@ final class SwipeUpGuestTarget: NSObject,
             let hit = window.hitTest(point, with: nil)
             overlay.isHidden = !SwipeUpGuest.modeOn
             var view = hit
+            var forwarded = false
             while let v = view {
                 if let control = v as? UIControl {
                     control.sendActions(for: .touchUpInside)
+                    forwarded = true
                     break
                 }
                 view = v.superview
+            }
+            if !forwarded, let hit {
+                // Custom tab bars: replay as touch events.
+                hit.touchesBegan([], with: nil)
+                hit.touchesEnded([], with: nil)
             }
         }
     }
