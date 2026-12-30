@@ -82,6 +82,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     static func forget(_ uuid: String) {
         locked.remove(uuid)
         paused.remove(uuid)
+        minimizedUUIDs.remove(uuid)
         barVerified.remove(uuid)
         barRetry[uuid] = nil
         SwitcherCardView.snapshots[uuid] = nil
@@ -779,6 +780,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private static var barRetry:
         [String: (count: Int, last: Date)] = [:]
     private static var paused = Set<String>()
+    /// Apps minimized through the switcher; only these get
+    /// scene-background pausing. Merely-hidden views (shared
+    /// apps playing from LC2/LC3) must not be paused.
+    static var minimizedUUIDs = Set<String>()
     /// Cards protected from clear-all (pull down to toggle).
     /// In-memory only; single swipe-up still closes.
     static var locked = Set<String>()
@@ -985,6 +990,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               scene.responds(to: update)
         else { return }
         let pause = view.isHidden && !isPiP(c)
+            && minimizedUUIDs.contains(entry.uuid)
         guard pause || paused.contains(entry.uuid),
               settings.value(forKey: "foreground") as? Bool == pause
         else { return }
@@ -1225,6 +1231,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // Strip the upstream shrink/fade so windows
                 // vanish instantly instead of animating out.
                 for entry in RunningApps.shared.liveEntries() {
+                    Self.minimizedUUIDs.insert(entry.uuid)
                     guard let view = entry.view else { continue }
                     view.layer.removeAllAnimations()
                     view.transform = .identity

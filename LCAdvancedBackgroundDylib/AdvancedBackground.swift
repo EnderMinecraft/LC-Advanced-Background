@@ -544,18 +544,27 @@ enum SwipeUpTest {
     private static var rootClass = "-"
     private static var lastPan = "-"
     private static var notifies = 0
+    private static var zoneNotifies = 0
     private static var lastActive: Bool?
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
         diag = "swipe q\(queries) ret=\(lastReturn) "
-            + "root=\(rootClass) pan=\(lastPan) ntf=\(notifies)"
+            + "pan=\(lastPan) edge=\(notifies) zone=\(zoneNotifies)"
     }
 
-    static func noteNotify(manager: NSObject) {
-        notifies += 1
+    static func noteNotify(manager: NSObject, zone: Bool = false) {
+        if zone { zoneNotifies += 1 } else { notifies += 1 }
         refreshDiag()
-        if !CardSwitcher.shared.isOpen {
+        // Ignore when the topmost entry is a floating window:
+        // its bottom edge is not the screen edge.
+        let topmost = RunningApps.shared.liveEntries()
+            .last { $0.view?.isHidden == false }
+        let fullscreen = topmost.map {
+            ($0.view?.bounds.width ?? 0)
+                >= UIScreen.main.bounds.width - 1
+        } ?? false
+        if fullscreen, !CardSwitcher.shared.isOpen {
             CardSwitcher.shared.show(manager: manager)
         }
     }
@@ -658,6 +667,23 @@ enum SwipeUpTest {
             },
             notificationName as CFString,
             nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            Unmanaged.passUnretained(SwipeUpTarget.shared)
+                .toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let target = Unmanaged<SwipeUpTarget>
+                    .fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    if let manager = target.manager {
+                        SwipeUpTest.noteNotify(
+                            manager: manager, zone: true)
+                    }
+                }
+            },
+            (notificationName + ".zone") as CFString,
+            nil, .deliverImmediately)
         refreshDiag()
     }
 
@@ -678,6 +704,39 @@ final class SwipeUpTarget: NSObject, UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool { true }
+
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    ) -> Bool {
+        // Zone pan only starts in the bottom safe area; the
+        // edge pan keeps its system behavior.
+        guard g is UIPanGestureRecognizer,
+              !(g is UIScreenEdgePanGestureRecognizer)
+        else { return true }
+        guard let w = g.view as? UIWindow,
+              !NSStringFromClass(type(of: w)).contains("Keyboard")
+        else { return false }
+        let zone = max(w.safeAreaInsets.bottom, 24)
+        return touch.location(in: w).y > w.bounds.height - zone
+    }
+
+    private var zoneFired = false
+
+    @objc func handleZone(_ pan: UIPanGestureRecognizer) {
+        let t = pan.translation(in: pan.view)
+        if pan.state == .began { zoneFired = false }
+        if pan.state == .changed, !zoneFired,
+           t.y < -40, abs(t.y) > abs(t.x) * 2 {
+            zoneFired = true
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName(
+                    (SwipeUpTest.notificationName + ".zone")
+                        as CFString),
+                nil, nil, true)
+        }
+    }
 
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
         SwipeUpTest.notePan(state: pan.state.rawValue)
@@ -714,17 +773,28 @@ enum SwipeUpGuest {
     }
 
     private static func add(to window: UIWindow) {
+        if NSStringFromClass(type(of: window))
+            .contains("Keyboard") { return }
         let exists = window.gestureRecognizers?.contains {
             $0.delegate === SwipeUpGuestTarget.shared
         } ?? false
         if !exists {
-            let pan = UIScreenEdgePanGestureRecognizer(
+            let edge = UIScreenEdgePanGestureRecognizer(
                 target: SwipeUpGuestTarget.shared,
                 action: #selector(SwipeUpGuestTarget.handle(_:)))
-            pan.edges = .bottom
-            pan.delegate = SwipeUpGuestTarget.shared
-            pan.cancelsTouchesInView = false
-            window.addGestureRecognizer(pan)
+            edge.edges = .bottom
+            edge.delegate = SwipeUpGuestTarget.shared
+            edge.cancelsTouchesInView = false
+            window.addGestureRecognizer(edge)
+            // Bottom safe-area zone pan for comparison: the
+            // system edge zone is very narrow.
+            let zone = UIPanGestureRecognizer(
+                target: SwipeUpGuestTarget.shared,
+                action: #selector(
+                    SwipeUpGuestTarget.handleZone(_:)))
+            zone.delegate = SwipeUpGuestTarget.shared
+            zone.cancelsTouchesInView = false
+            window.addGestureRecognizer(zone)
         }
     }
 
