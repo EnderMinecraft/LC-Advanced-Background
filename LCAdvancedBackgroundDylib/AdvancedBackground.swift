@@ -569,7 +569,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.20 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.21 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
     }
@@ -808,7 +808,7 @@ enum SwipeUpGuest {
         pan.maximumNumberOfTouches = 1
         pan.cancelsTouchesInView = true
         pan.delaysTouchesBegan = false
-        pan.delaysTouchesEnded = false
+        pan.delaysTouchesEnded = true
         window.addGestureRecognizer(pan)
     }
 
@@ -831,6 +831,7 @@ final class SwipeUpGuestTarget: NSObject,
     static let shared = SwipeUpGuestTarget()
     static let zoneHeight: CGFloat = 64
     private var fired = false
+    private weak var touch: UITouch?
     private override init() { super.init() }
 
     func gestureRecognizer(
@@ -846,8 +847,11 @@ final class SwipeUpGuestTarget: NSObject,
               let w = g.view as? UIWindow,
               !NSStringFromClass(type(of: w)).contains("Keyboard")
         else { return false }
-        return touch.location(in: w).y
+        guard touch.location(in: w).y
             >= w.bounds.height - Self.zoneHeight
+        else { return false }
+        if g.numberOfTouches == 0 { self.touch = touch }
+        return true
     }
 
     func gestureRecognizerShouldBegin(
@@ -855,14 +859,17 @@ final class SwipeUpGuestTarget: NSObject,
     ) -> Bool {
         guard let pan = g as? UIPanGestureRecognizer
         else { return true }
-        let v = pan.velocity(in: pan.view)
-        return v.y < 0 && abs(v.y) > abs(v.x)
+        let t = pan.translation(in: pan.view)
+        return t.y < 0 && abs(t.y) > abs(t.x) * 1.7
     }
 
     @objc func handleZone(_ pan: UIPanGestureRecognizer) {
         let t = pan.translation(in: pan.view)
         let v = pan.velocity(in: pan.view).y
-        if pan.state == .began { fired = false }
+        if pan.state == .began {
+            fired = false
+            stealTouch(from: pan)
+        }
         let hit = (pan.state == .changed && t.y < -24
                 && abs(t.y) > abs(t.x) * 2)
             || (pan.state == .ended && (t.y < -20 || v < -500))
@@ -874,5 +881,30 @@ final class SwipeUpGuestTarget: NSObject,
                     SwipeUpTest.notificationName as CFString),
                 nil, nil, true)
         }
+    }
+
+    /// Cancel guest recognizers on this touch so tab bars and
+    /// scroll views don't act on the swipe. System gestures
+    /// are never touched.
+    private func stealTouch(from mine: UIGestureRecognizer) {
+        for g in touch?.gestureRecognizers ?? []
+        where g !== mine && Self.isGuestRecognizer(g)
+            && g.isEnabled {
+            g.isEnabled = false
+            g.isEnabled = true
+        }
+    }
+
+    static func isGuestRecognizer(
+        _ g: UIGestureRecognizer
+    ) -> Bool {
+        let name = NSStringFromClass(type(of: g))
+        if name.hasPrefix("_UISystemGesture")
+            || name.contains("Gate")
+            || name.contains("ScreenEdge")
+            || name.contains("Remote") {
+            return false
+        }
+        return !(g.view is UIWindow)
     }
 }
