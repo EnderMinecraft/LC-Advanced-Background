@@ -215,7 +215,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     func dismiss(animated: Bool = true) {
         guard let window else { return }
         isOpen = false
-        SwipeUpTest.refresh(force: true)
+        SwipeUpTest.resetDeferral()
         let finish = {
             window.isHidden = true
             if self.window === window {
