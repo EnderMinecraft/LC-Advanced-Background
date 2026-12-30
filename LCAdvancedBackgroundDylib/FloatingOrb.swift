@@ -368,7 +368,7 @@ final class FloatingOrb: NSObject {
                 guard let entrySwitch else { return }
                 EntryMode.current = entrySwitch.isOn
                     ? .both : .strip
-                SwipeUpTest.refresh()
+                SwipeUpTest.refresh(force: true)
             }, for: .valueChanged)
         entryRow.addArrangedSubview(entrySwitch)
         stack.addArrangedSubview(entryRow)
@@ -377,7 +377,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.9.11"
+        logLabel.text = "v0.9.12"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)

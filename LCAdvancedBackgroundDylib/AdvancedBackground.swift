@@ -590,7 +590,7 @@ enum SwipeUpTest {
 
     /// Ask the system to re-query the deferral value; called on
     /// the strip tick so fullscreen/switcher changes take effect.
-    static func refresh() {
+    static func refresh(force: Bool = false) {
         guard installed,
               let scene = UIApplication.shared.connectedScenes.first
                 as? UIWindowScene,
@@ -602,7 +602,7 @@ enum SwipeUpTest {
         let active = EntryMode.current != .strip
             && !RunningApps.shared.liveEntries().isEmpty
             && !CardSwitcher.shared.isOpen
-        if active != lastActive {
+        if force || active != lastActive {
             lastActive = active
             root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         }
