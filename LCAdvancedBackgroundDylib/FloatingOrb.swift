@@ -377,14 +377,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = SwipeUpTest.diag
-        Timer.scheduledTimer(withTimeInterval: 0.5,
-                             repeats: true) { [weak logLabel] timer in
-            guard let logLabel, logLabel.window != nil else {
-                timer.invalidate(); return
-            }
-            logLabel.text = SwipeUpTest.diag
-        }
+        logLabel.text = "v0.9.11"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)
