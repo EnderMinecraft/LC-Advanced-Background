@@ -553,6 +553,26 @@ enum SwipeUpTest {
         else { return }
         rootClass = String(describing: type(of: root))
         root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        // The guest view covers the host window, so attach the
+        // edge pan to every window in the scene (new multitask
+        // windows appear over time).
+        for window in scene.windows {
+            let exists = window.gestureRecognizers?.contains {
+                $0 is UIScreenEdgePanGestureRecognizer
+                    && ($0 as? UIScreenEdgePanGestureRecognizer)?
+                        .edges == .bottom
+                    && $0.delegate === SwipeUpTarget.shared
+            } ?? false
+            if !exists {
+                let pan = UIScreenEdgePanGestureRecognizer(
+                    target: SwipeUpTarget.shared,
+                    action: #selector(SwipeUpTarget.handle(_:)))
+                pan.edges = .bottom
+                pan.delegate = SwipeUpTarget.shared
+                pan.cancelsTouchesInView = false
+                window.addGestureRecognizer(pan)
+            }
+        }
         refreshDiag()
     }
 
@@ -595,16 +615,7 @@ enum SwipeUpTest {
                     method_getTypeEncoding(method))
             }
         }
-        if let scene = UIApplication.shared.connectedScenes.first
-            as? UIWindowScene,
-           let window = scene.windows.first {
-            let pan = UIScreenEdgePanGestureRecognizer(
-                target: SwipeUpTarget.shared,
-                action: #selector(SwipeUpTarget.handle(_:)))
-            pan.edges = .bottom
-            SwipeUpTarget.shared.manager = manager
-            window.addGestureRecognizer(pan)
-        }
+        SwipeUpTarget.shared.manager = manager
         refreshDiag()
     }
 
@@ -616,10 +627,15 @@ enum SwipeUpTest {
     }
 }
 
-final class SwipeUpTarget: NSObject {
+final class SwipeUpTarget: NSObject, UIGestureRecognizerDelegate {
     static let shared = SwipeUpTarget()
     var manager: NSObject?
     private override init() { super.init() }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
 
     @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
         SwipeUpTest.notePan(state: pan.state.rawValue)
