@@ -205,6 +205,7 @@ final class EdgeDockAutoCollapse: NSObject {
         BarHook.install()
         SnapHook.install()
         FloatingOrb.shared.start(manager: manager)
+        SwipeUpTest.install(manager: manager)
     }
 
     private func waitForUI() {
@@ -521,5 +522,71 @@ enum SnapHook {
         }
         method_setImplementation(
             m, imp_implementationWithBlock(block))
+    }
+}
+
+/// v0.9.1 [test] swipe-up experiment: defer the bottom system
+/// gesture while a multitask app is fullscreen, and catch the
+/// deferred edge pan to open the card switcher. Diagnostic is
+/// surfaced in the strip settings panel footer.
+enum SwipeUpTest {
+    static var diag = "swipe: not installed"
+    private static var originalIMP: IMP?
+    private static var installed = false
+
+    static func install(manager: NSObject) {
+        guard !installed else { return }
+        installed = true
+        let selector = NSSelectorFromString(
+            "preferredScreenEdgesDeferringSystemGestures")
+        guard let method = class_getInstanceMethod(
+            UIViewController.self, selector) else {
+            diag = "swipe: no method"
+            return
+        }
+        originalIMP = method_getImplementation(method)
+        typealias EdgesIMP = @convention(c)
+            (AnyObject, Selector) -> UIRectEdge
+        let replacement: @convention(block)
+            (AnyObject) -> UIRectEdge = { _ in
+            if !RunningApps.shared.liveEntries().isEmpty,
+               !CardSwitcher.shared.isOpen {
+                return .bottom
+            }
+            return []
+        }
+        method_setImplementation(
+            method, imp_implementationWithBlock(replacement))
+        // Catch the deferred bottom-edge pan on the host window.
+        if let scene = UIApplication.shared.connectedScenes.first
+            as? UIWindowScene,
+           let window = scene.windows.first {
+            let pan = UIScreenEdgePanGestureRecognizer(
+                target: SwipeUpTarget.shared,
+                action: #selector(SwipeUpTarget.handle(_:)))
+            pan.edges = .bottom
+            SwipeUpTarget.shared.manager = manager
+            window.addGestureRecognizer(pan)
+            diag = "swipe: defer installed"
+        } else {
+            diag = "swipe: no window"
+        }
+    }
+}
+
+final class SwipeUpTarget: NSObject {
+    static let shared = SwipeUpTarget()
+    var manager: NSObject?
+    private override init() { super.init() }
+
+    @objc func handle(_ pan: UIScreenEdgePanGestureRecognizer) {
+        let time = DateFormatter.localizedString(
+            from: Date(), dateStyle: .none, timeStyle: .medium)
+        SwipeUpTest.diag = "swipe: edge pan \(pan.state.rawValue) \(time)"
+        if pan.state == .ended,
+           pan.translation(in: pan.view).y < -60,
+           let manager, !CardSwitcher.shared.isOpen {
+            CardSwitcher.shared.show(manager: manager)
+        }
     }
 }

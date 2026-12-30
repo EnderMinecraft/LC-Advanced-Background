@@ -356,7 +356,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.9.0"
+        logLabel.text = "v0.9.1 " + SwipeUpTest.diag
         /* diagnostics
             + (CardSwitcher.mirrorStatus.isEmpty
                 ? "" : " " + CardSwitcher.mirrorStatus)
