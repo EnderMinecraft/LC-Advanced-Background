@@ -354,20 +354,30 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
+        let entryLabel = UILabel()
+        entryLabel.text = L10n.entryMode
+        entryLabel.font = .systemFont(ofSize: 14)
+        stack.addArrangedSubview(entryLabel)
+        let entryControl = UISegmentedControl(items: [
+            L10n.entryStrip, L10n.entryBoth,
+        ])
+        entryControl.selectedSegmentIndex =
+            EntryMode.current.rawValue
+        entryControl.addAction(UIAction { [weak entryControl] _ in
+            guard let entryControl,
+                  let mode = EntryMode(
+                    rawValue: entryControl.selectedSegmentIndex)
+            else { return }
+            EntryMode.current = mode
+            SwipeUpTest.refresh()
+        }, for: .valueChanged)
+        stack.addArrangedSubview(entryControl)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.9.9 " + SwipeUpTest.diag
-        /* diagnostics
-            + (CardSwitcher.mirrorStatus.isEmpty
-                ? "" : " " + CardSwitcher.mirrorStatus)
-            + (CardSwitcher.lastThumbPixels.isEmpty
-                ? "" : " thumb " + CardSwitcher.lastThumbPixels)
-            + (CardSwitcher.lastZAction.isEmpty
-                ? "" : " z " + CardSwitcher.lastZAction)
-        */
+        logLabel.text = "v0.9.10"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
         let card = Self.makeGlass(radius: 24)

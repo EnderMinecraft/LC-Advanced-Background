@@ -531,7 +531,25 @@ enum SnapHook {
     }
 }
 
-/// v0.9.1 [test] swipe-up experiment: defer the bottom system
+/// Entry mode: strip is the stable primary entry; swipe-up is
+/// an optional experimental shortcut, off by default. In
+/// strip-only mode no gesture deferral is declared, so going
+/// Home stays a single swipe.
+enum EntryMode: Int {
+    case strip, both
+    static var current: EntryMode {
+        get {
+            EntryMode(rawValue: UserDefaults.standard
+                .integer(forKey: "LCAB.entryMode")) ?? .strip
+        }
+        set {
+            UserDefaults.standard.set(
+                newValue.rawValue, forKey: "LCAB.entryMode")
+        }
+    }
+}
+
+/// Swipe-up: defer the bottom system
 /// gesture while a multitask app is fullscreen, and catch the
 /// deferred edge pan to open the card switcher. Diagnostic is
 /// surfaced in the strip settings panel footer: query count,
@@ -554,6 +572,7 @@ enum SwipeUpTest {
     }
 
     static func noteNotify(manager: NSObject, zone: Bool = false) {
+        guard EntryMode.current != .strip else { return }
         if zone { zoneNotifies += 1 } else { notifies += 1 }
         refreshDiag()
         // Ignore when the topmost entry is a floating window:
@@ -580,7 +599,8 @@ enum SwipeUpTest {
         rootClass = String(describing: type(of: root))
         // Only notify on state change; polling every tick may
         // destabilize the system's deferral handling.
-        let active = !RunningApps.shared.liveEntries().isEmpty
+        let active = EntryMode.current != .strip
+            && !RunningApps.shared.liveEntries().isEmpty
             && !CardSwitcher.shared.isOpen
         if active != lastActive {
             lastActive = active
@@ -632,8 +652,9 @@ enum SwipeUpTest {
             let replacement: @convention(block)
                 (AnyObject) -> UIRectEdge = { _ in
                 queries += 1
-                let active = !RunningApps.shared.liveEntries()
-                    .isEmpty && !CardSwitcher.shared.isOpen
+                let active = EntryMode.current != .strip
+                    && !RunningApps.shared.liveEntries().isEmpty
+                    && !CardSwitcher.shared.isOpen
                 lastReturn = active ? "bottom" : "none"
                 refreshDiag()
                 return active ? .bottom : []

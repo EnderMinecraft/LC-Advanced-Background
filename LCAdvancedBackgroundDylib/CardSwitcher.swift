@@ -51,6 +51,15 @@ enum L10n {
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
+    static var entryMode: String {
+        isChinese ? "入口（实验）" : "Entry (Experimental)"
+    }
+    static var entryStrip: String {
+        isChinese ? "仅细条" : "Strip Only"
+    }
+    static var entryBoth: String {
+        isChinese ? "细条+上滑" : "Strip + Swipe"
+    }
 }
 
 
