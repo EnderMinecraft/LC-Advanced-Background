@@ -36,7 +36,7 @@ enum L10n {
     static var width: String { isChinese ? "宽度" : "Width" }
     static var height: String { isChinese ? "高度" : "Height" }
     static var opacity: String {
-        isChinese ? "透明度" : "Opacity"
+        isChinese ? "不透明度" : "Opacity"
     }
     static var presetSquare: String {
         isChinese ? "方块" : "Square"
