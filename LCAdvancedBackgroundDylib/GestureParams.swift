@@ -188,38 +188,67 @@ enum Calibration {
         if samples.count > 20 { samples.removeFirst() }
     }
 
+    static func suggestions() -> [String: Double] {
+        guard samples.count >= 3 else { return [:] }
+        let pos = samples.filter { $0.fired }
+        let neg = samples.filter { !$0.fired }
+        var out: [String: Double] = [:]
+        if !pos.isEmpty {
+            let starts = pos.map(\.start).sorted()
+            out["zone"] = Double(min(100, max(34,
+                (starts.last! + 8) / 2 * 2)))
+            // Shortest successful travel bounds the trigger
+            // distance; suggest slightly below it.
+            let travels = pos.map(\.travel).sorted()
+            out["dist"] = Double(min(50, max(10,
+                travels.first! - 2)))
+            out["fallback"] = Double(min(50, max(10,
+                travels.first! - 6)))
+            let ratios = pos.map(\.ratio).sorted()
+            out["ratio"] = min(3, max(1,
+                (ratios.first! * 0.8 * 10).rounded() / 10))
+            let vels = pos.map(\.vel).sorted()
+            out["vel"] = Double(min(1000, max(200,
+                vels[vels.count / 4] / 50 * 50)))
+        }
+        if neg.count >= 3 {
+            // Negative samples (taps, horizontal scrolls):
+            // keep fail thresholds above their movement.
+            out["hfail"] = 10
+            out["dfail"] = 4
+            out["hold"] = 0.12
+        }
+        return out
+    }
+
     static func suggestionText(chinese: Bool) -> String {
         guard samples.count >= 3 else {
             return chinese
                 ? "校准样本 \(samples.count)/3，继续上滑几次"
                 : "Calibration samples \(samples.count)/3"
         }
-        let starts = samples.map(\.start).sorted()
-        let travels = samples.map(\.travel).sorted()
-        let zone = min(100, max(34,
-            (starts.last! + 8) / 2 * 2))
-        let dist = min(50, max(10,
-            travels[travels.count / 4] - 4))
         let firedCount = samples.filter(\.fired).count
-        if chinese {
-            return "样本 \(samples.count)，触发 "
-                + "\(firedCount) 次\n建议：触发区 \(zone)pt，"
-                + "触发距离 \(dist)pt"
+        var lines = [chinese
+            ? "样本 \(samples.count)，触发 \(firedCount) 次"
+            : "Samples \(samples.count), fired \(firedCount)"]
+        for def in GestureParams.defs {
+            if let v = suggestions()[def.key] {
+                let name = chinese ? def.zh : def.en
+                lines.append((chinese ? "建议 " : "Suggest ")
+                    + name + ": "
+                    + String(format: "%g", v))
+            }
         }
-        return "Samples \(samples.count), fired "
-            + "\(firedCount)\nSuggested: zone \(zone)pt, "
-            + "distance \(dist)pt"
+        if chinese {
+            lines.append("系统时序与自动隐藏为偏好/经验值，"
+                + "无数据建议")
+        }
+        return lines.joined(separator: "\n")
     }
 
     static func applySuggestion() {
-        guard samples.count >= 3 else { return }
-        let starts = samples.map(\.start).sorted()
-        let travels = samples.map(\.travel).sorted()
-        GestureParams.setHostValue(
-            "zone", Double(min(100, max(34,
-                (starts.last! + 8) / 2 * 2))))
-        GestureParams.setHostValue(
-            "dist", Double(min(50, max(10,
-                travels[travels.count / 4] - 4))))
+        for (key, v) in suggestions() {
+            GestureParams.setHostValue(key, v)
+        }
     }
 }
