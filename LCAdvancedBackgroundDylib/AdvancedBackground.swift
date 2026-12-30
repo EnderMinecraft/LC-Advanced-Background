@@ -567,7 +567,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.9.15 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.9.16 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) "
             + "edge=\(notifies) zone=\(zoneNotifies)"
@@ -785,6 +785,7 @@ enum SwipeUpGuest {
                     SwipeUpGuestTarget.handleZone(_:)))
             zone.delegate = SwipeUpGuestTarget.shared
             zone.cancelsTouchesInView = true
+            zone.delaysTouchesBegan = true
             window.addGestureRecognizer(zone)
         }
     }
