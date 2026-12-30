@@ -354,24 +354,24 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
+        let entryRow = UIStackView()
+        entryRow.axis = .horizontal
+        entryRow.alignment = .center
         let entryLabel = UILabel()
-        entryLabel.text = L10n.entryMode
+        entryLabel.text = L10n.entryBoth
         entryLabel.font = .systemFont(ofSize: 14)
-        stack.addArrangedSubview(entryLabel)
-        let entryControl = UISegmentedControl(items: [
-            L10n.entryStrip, L10n.entryBoth,
-        ])
-        entryControl.selectedSegmentIndex =
-            EntryMode.current.rawValue
-        entryControl.addAction(UIAction { [weak entryControl] _ in
-            guard let entryControl,
-                  let mode = EntryMode(
-                    rawValue: entryControl.selectedSegmentIndex)
-            else { return }
-            EntryMode.current = mode
-            SwipeUpTest.refresh()
-        }, for: .valueChanged)
-        stack.addArrangedSubview(entryControl)
+        entryRow.addArrangedSubview(entryLabel)
+        let entrySwitch = UISwitch()
+        entrySwitch.isOn = EntryMode.current == .both
+        entrySwitch.addAction(
+            UIAction { [weak entrySwitch] _ in
+                guard let entrySwitch else { return }
+                EntryMode.current = entrySwitch.isOn
+                    ? .both : .strip
+                SwipeUpTest.refresh()
+            }, for: .valueChanged)
+        entryRow.addArrangedSubview(entrySwitch)
+        stack.addArrangedSubview(entryRow)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
