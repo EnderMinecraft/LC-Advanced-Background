@@ -808,7 +808,7 @@ final class SwipeUpGuestTarget: NSObject,
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { true }
+    ) -> Bool { false }
 
     private var fired = false
 
@@ -834,7 +834,7 @@ final class SwipeUpGuestTarget: NSObject,
         let t = pan.translation(in: pan.view)
         if pan.state == .began { zoneFired = false }
         if pan.state == .changed, !zoneFired,
-           t.y < -40, abs(t.y) > abs(t.x) * 2 {
+           t.y < -24, abs(t.y) > abs(t.x) * 2 {
             zoneFired = true
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
