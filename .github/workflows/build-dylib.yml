@@ -1,46 +1,77 @@
-# LC高级后台 (LCAdvancedBackground): dylib only.
-# Bump CURRENT_PROJECT_VERSION (build number) for single-
-# feature test iterations; bump MARKETING_VERSION only for
-# new features. Either change triggers a build (the workflow
-# filters on this file and is pushed last).
-name: LCAdvancedBackground
-options:
-  bundleIdPrefix: com.john
-  deploymentTarget:
-    iOS: "16.0"
-  createIntermediateGroups: true
-settings:
-  base:
-    SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.9.11"
-    CURRENT_PROJECT_VERSION: "1"
-targets:
-  LCAdvancedBackgroundDylib:
-    type: library.dynamic
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - path: LCAdvancedBackgroundDylib
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.john.lcadvancedbackground.dylib
-        PRODUCT_NAME: LCAdvancedBackground
-        PRODUCT_MODULE_NAME: LCAdvancedBackgroundDylib
-        EXECUTABLE_PREFIX: ""
-        MACH_O_TYPE: mh_dylib
-        GENERATE_INFOPLIST_FILE: "YES"
-        TARGETED_DEVICE_FAMILY: "1,2"
-        CODE_SIGN_STYLE: Automatic
-        # Xcode 26 linker output signed by LiveContainer's
-        # signer came out truncated (LINKEDIT beyond EOF);
-        # reserve an ad-hoc signature so re-signing has room.
-        OTHER_LDFLAGS: "-Wl,-adhoc_codesign"
-schemes:
-  LCAdvancedBackground:
-    build:
-      targets:
-        LCAdvancedBackgroundDylib: all
-    run:
-      config: Debug
-    archive:
-      config: Release
+name: Build unsigned dylib
+
+on:
+  push:
+    branches: [main]
+    paths: [project.yml]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish GitHub Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (Release, unsigned)
+        run: |
+          xcodebuild \
+            -project LCAdvancedBackground.xcodeproj \
+            -scheme LCAdvancedBackground \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned dylib
+        run: |
+          DYLIB_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'LCAdvancedBackground.dylib' | head -n 1)
+          if [ -z "$DYLIB_PATH" ]; then
+            echo "LCAdvancedBackground.dylib not found in build products" >&2
+            find build/Build/Products/Release-iphoneos -maxdepth 1 | head -n 50 >&2
+            exit 1
+          fi
+          cp "$DYLIB_PATH" LCAdvancedBackground.dylib
+          ls -lh LCAdvancedBackground.dylib
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCAdvancedBackground-dylib
+          path: LCAdvancedBackground.dylib
+
+      - name: Publish GitHub Release
+        if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[test]')) || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -n 1 | sed -E 's/.*:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
+          if [ -z "$VERSION" ]; then
+            echo "Could not extract MARKETING_VERSION from project.yml" >&2
+            exit 1
+          fi
+          TAG="v${VERSION}"
+          TITLE="LC高级后台 v${VERSION}"
+          echo "Publishing release $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" LCAdvancedBackground.dylib --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" LCAdvancedBackground.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md
+          fi
