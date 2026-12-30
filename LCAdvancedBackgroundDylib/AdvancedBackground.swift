@@ -772,7 +772,7 @@ enum SwipeUpGuest {
                 action: #selector(SwipeUpGuestTarget.handle(_:)))
             edge.edges = .bottom
             edge.delegate = SwipeUpGuestTarget.shared
-            edge.cancelsTouchesInView = false
+            edge.cancelsTouchesInView = true
             window.addGestureRecognizer(edge)
             // Bottom safe-area zone pan for comparison: the
             // system edge zone is very narrow.
@@ -781,7 +781,7 @@ enum SwipeUpGuest {
                 action: #selector(
                     SwipeUpGuestTarget.handleZone(_:)))
             zone.delegate = SwipeUpGuestTarget.shared
-            zone.cancelsTouchesInView = false
+            zone.cancelsTouchesInView = true
             window.addGestureRecognizer(zone)
         }
     }
