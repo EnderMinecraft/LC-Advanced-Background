@@ -186,13 +186,15 @@ final class FloatingOrb: NSObject {
     private func positionWindow(in scene: UIWindowScene) {
         guard let window else { return }
         let screen = scene.coordinateSpace.bounds
-        let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
-        let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
         let landscape = screen.width > screen.height
-        // Hidden size = maximum strip size (48x180),
-        // slightly smaller in landscape.
-        let hideW: CGFloat = 48
-        let hideH: CGFloat = 180
+        let sideK = sideKey + (landscape ? ".land" : ".port")
+        let yK = yKey + (landscape ? ".land" : ".port")
+        let onRight = defaults.object(forKey: sideK) as? Bool
+            ?? defaults.object(forKey: sideKey) as? Bool ?? true
+        let yRatio = defaults.object(forKey: yK) as? Double
+            ?? defaults.object(forKey: yKey) as? Double ?? 0.55
+        let hideW = CGFloat(GestureParams.hostValue("hideW"))
+        let hideH = CGFloat(GestureParams.hostValue("hideH"))
         // Hidden touch area must exceed the normal hit
         // width (34 minimum), otherwise it never grows.
         let effW = autoHidden
@@ -210,6 +212,10 @@ final class FloatingOrb: NSObject {
         guard frame != lastFrame else { return }
         lastFrame = frame
         window.frame = frame
+        window.backgroundColor = .clear
+        window.rootViewController?.view.backgroundColor = .clear
+        window.rootViewController?.view.setNeedsLayout()
+        window.rootViewController?.view.layoutIfNeeded()
         applyStyle()
     }
 
@@ -223,7 +229,7 @@ final class FloatingOrb: NSObject {
         let alpha = pref(StripKey.alpha, 1)
         // UIKit hit-testing ignores views with alpha <= 0.01;
         // 0.011 is effectively invisible but still tappable.
-        glass?.alpha = autoHidden ? 0.011 : min(alpha, 1)
+        glass?.alpha = autoHidden ? 0 : min(alpha, 1)
         // Above 1 the slider adds tint instead, so the strip
         // can get more opaque than plain glass.
         glass?.contentView.backgroundColor = UIColor.label
@@ -646,9 +652,11 @@ final class FloatingOrb: NSObject {
             let screen = window.windowScene?.coordinateSpace.bounds
                 ?? window.bounds
             let onRight = window.center.x > screen.width / 2
-            defaults.set(onRight, forKey: sideKey)
+            let land = screen.width > screen.height
+            defaults.set(onRight,
+                forKey: sideKey + (land ? ".land" : ".port"))
             defaults.set(Double(window.center.y / screen.height),
-                         forKey: yKey)
+                forKey: yKey + (land ? ".land" : ".port"))
             guard let scene = window.windowScene else { return }
             UIView.animate(withDuration: 0.3, delay: 0,
                            usingSpringWithDamping: 0.8,

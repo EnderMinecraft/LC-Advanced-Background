@@ -624,6 +624,7 @@ enum SwipeUpTest {
                 NotificationCenter.default.addObserver(
                     forName: name, object: nil, queue: .main
                 ) { _ in
+                    AutoTune.noteFalse()
                     CardSwitcher.shared.dismiss(animated: false)
                     clearResignObservers()
                 })
@@ -916,18 +917,9 @@ final class SwipeUpGuestTarget: NSObject,
             fired = false
             stealTouch(from: pan)
         }
-        if pan.state == .ended || pan.state == .cancelled {
-            Calibration.send(
-                start: calibStart,
-                travel: fired ? calibFireTravel : -t.y,
-                vel: calibPeakVel,
-                ratio: abs(t.x) > 1
-                    ? abs(t.y) / abs(t.x) : 9,
-                fired: fired)
-        }
         let hit = (pan.state == .changed
                 && t.y < -CGFloat(GestureParams.value("dist"))
-                && abs(t.y) > abs(t.x) * 2)
+                && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio")))
             || (pan.state == .ended
                 && (t.y < -CGFloat(
                         GestureParams.value("fallback"))
@@ -941,6 +933,15 @@ final class SwipeUpGuestTarget: NSObject,
                 CFNotificationName(
                     SwipeUpTest.notificationName as CFString),
                 nil, nil, true)
+        }
+        if pan.state == .ended || pan.state == .cancelled {
+            Calibration.send(
+                start: calibStart,
+                travel: fired ? calibFireTravel : -t.y,
+                vel: calibPeakVel,
+                ratio: abs(t.x) > 1
+                    ? abs(t.y) / abs(t.x) : 9,
+                fired: fired)
         }
     }
 

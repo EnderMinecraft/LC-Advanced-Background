@@ -75,10 +75,10 @@ enum GestureParams {
             en: "Hide delay s", def: 3, lo: 1, hi: 10,
             step: 0.5, group: 3),
         Def(key: "hideW", zh: "隐藏触摸区宽 pt",
-            en: "Hidden touch width pt", def: 32, lo: 16,
+            en: "Hidden touch width pt", def: 48, lo: 16,
             hi: 48, step: 2, group: 3),
         Def(key: "hideH", zh: "隐藏触摸区高 pt",
-            en: "Hidden touch height pt", def: 140, lo: 60,
+            en: "Hidden touch height pt", def: 180, lo: 60,
             hi: 180, step: 2, group: 3),
     ]
 
@@ -109,7 +109,8 @@ enum GestureParams {
     static func publish(_ key: String) {
         _ = notify_set_state(
             token(key),
-            UInt64(max(0, hostValue(key)) * 1000))
+            UInt64(max(0, hostValue(key)) * 1000)
+                | (1 << 63))
         _ = notify_post("com.jhon.lcab.param." + key)
     }
 
@@ -122,10 +123,10 @@ enum GestureParams {
     static func value(_ key: String) -> Double {
         var state: UInt64 = 0
         _ = notify_get_state(token(key), &state)
-        if state == 0 {
+        guard state & (1 << 63) != 0 else {
             return defs.first { $0.key == key }!.def
         }
-        return Double(state) / 1000
+        return Double(state & ~(1 << 63)) / 1000
     }
 
     static func resetDefaults() {
@@ -259,9 +260,9 @@ enum Calibration {
 }
 
 
-/// Auto-tune: saturation counters over calibration
-/// outcomes, with a simple predictor — adjust one step
-/// when a counter saturates, decay counters otherwise.
+/// Auto-tune: 2-bit saturation counter, bidirectional.
+/// Positive bias = too dull (misses), negative = too
+/// sensitive (false triggers). Host outcomes decide.
 enum AutoTune {
     static var enabled: Bool {
         get {
@@ -274,35 +275,28 @@ enum AutoTune {
         }
     }
 
-    private static var missCounter = 0
-    private static var falseCounter = 0
-    private static let saturation = 5
+    private static var bias = 0
+    private static let limit = 2
+
+    static func noteMiss() { step(+1) }
+    static func noteFalse() { step(-1) }
+    static func noteHit() {
+        bias += bias > 0 ? -1 : (bias < 0 ? 1 : 0)
+    }
+
+    private static func step(_ d: Int) {
+        guard enabled else { return }
+        bias = max(-limit, min(limit, bias + d))
+        guard abs(bias) == limit else { return }
+        let cur = GestureParams.hostValue("dist")
+        let next = bias > 0 ? cur - 2 : cur + 2
+        GestureParams.setHostValue(
+            "dist", min(30, max(12, next)))
+        bias = 0
+    }
 
     static func observe(_ s: Calibration.Sample) {
         guard enabled else { return }
-        if s.fired {
-            missCounter = max(0, missCounter - 1)
-            falseCounter = max(0, falseCounter - 1)
-        } else if s.travel > 15 {
-            // Upward swipe that missed: predict trigger
-            // distance is too high.
-            missCounter += 1
-            if missCounter >= saturation {
-                missCounter = 0
-                let cur = GestureParams.hostValue("dist")
-                GestureParams.setHostValue(
-                    "dist", max(10, cur - 2))
-            }
-        } else {
-            // Short touch in zone: predict false-touch
-            // suppression too weak.
-            falseCounter += 1
-            if falseCounter >= saturation {
-                falseCounter = 0
-                let cur = GestureParams.hostValue("hold")
-                GestureParams.setHostValue(
-                    "hold", min(0.3, cur + 0.02))
-            }
-        }
+        if !s.fired && s.travel > 15 { noteMiss() }
     }
 }
