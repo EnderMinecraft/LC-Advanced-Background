@@ -42,34 +42,34 @@ enum GestureParams {
             en: "Zone height pt", def: 64, lo: 34, hi: 100,
             step: 2, group: 0),
         Def(key: "dist", zh: "触发距离 pt",
-            en: "Trigger distance pt", def: 24, lo: 10, hi: 50,
+            en: "Trigger distance pt", def: 20, lo: 10, hi: 50,
             step: 1, group: 0),
         Def(key: "fallback", zh: "松手兜底距离 pt",
-            en: "Release fallback pt", def: 20, lo: 10, hi: 50,
+            en: "Release fallback pt", def: 16, lo: 10, hi: 50,
             step: 1, group: 0),
         Def(key: "vel", zh: "速度阈值 pt/s",
-            en: "Velocity pt/s", def: 500, lo: 200, hi: 1000,
+            en: "Velocity pt/s", def: 600, lo: 200, hi: 1000,
             step: 50, group: 0),
         Def(key: "ratio", zh: "方向比例",
-            en: "Direction ratio", def: 1.7, lo: 1, hi: 3,
+            en: "Direction ratio", def: 2, lo: 1, hi: 3,
             step: 0.1, group: 0),
         Def(key: "hold", zh: "按住等待 秒",
-            en: "Hold window s", def: 0.12, lo: 0, hi: 0.3,
+            en: "Hold window s", def: 0.042, lo: 0, hi: 0.3,
             step: 0.001, group: 1),
         Def(key: "hfail", zh: "横滑放弃 pt",
-            en: "Horizontal fail pt", def: 10, lo: 2, hi: 50,
+            en: "Horizontal fail pt", def: 30, lo: 2, hi: 50,
             step: 1, group: 1),
         Def(key: "dfail", zh: "下滑放弃 pt",
-            en: "Downward fail pt", def: 4, lo: 2, hi: 30,
+            en: "Downward fail pt", def: 2, lo: 2, hi: 30,
             step: 1, group: 1),
         Def(key: "cool", zh: "连续触发冷却 秒",
-            en: "Cooldown s", def: 0.4, lo: 0, hi: 1,
+            en: "Cooldown s", def: 0, lo: 0, hi: 1,
             step: 0.05, group: 2),
         Def(key: "reset", zh: "延迟声明重置 秒",
-            en: "Deferral reset s", def: 0.3, lo: 0, hi: 1,
+            en: "Deferral reset s", def: 0, lo: 0, hi: 1,
             step: 0.05, group: 2),
         Def(key: "rollback", zh: "退后台回滚窗口 秒",
-            en: "Resign rollback s", def: 0.5, lo: 0, hi: 1,
+            en: "Resign rollback s", def: 0, lo: 0, hi: 1,
             step: 0.05, group: 2),
         Def(key: "hideDelay", zh: "隐藏延迟 秒",
             en: "Hide delay s", def: 3, lo: 1, hi: 10,
@@ -279,7 +279,7 @@ enum AutoTune {
     static var enabled: Bool {
         get {
             UserDefaults.standard.object(
-                forKey: "LCAB.autoTune") as? Bool ?? false
+                forKey: "LCAB.autoTune") as? Bool ?? true
         }
         set {
             UserDefaults.standard.set(

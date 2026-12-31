@@ -270,6 +270,25 @@ final class FloatingOrb: NSObject {
         button?.frame = window.bounds
     }
 
+    private var previewHideAt: Date?
+    func showHidePreview() {
+        previewHideAt = Date().addingTimeInterval(1.2)
+        lastFrame = .null
+        autoHidden = true
+        refresh()
+        button?.layer.borderWidth = 1.5
+        button?.layer.borderColor =
+            UIColor.systemBlue.cgColor
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 1.25) { [weak self] in
+            guard let self,
+                  let at = self.previewHideAt,
+                  Date() >= at else { return }
+            self.button?.layer.borderWidth = 0
+            self.touchInteract()
+        }
+    }
+
     func rotationFinished() {
         rotatingUntil = 0
         lastFrame = .null
@@ -546,7 +565,7 @@ final class FloatingOrb: NSObject {
             x: 0, y: 0, width: scroll.bounds.width,
             height: 10)
         scroll.addSubview(stack)
-        for (gi, group) in GestureParams.groups.enumerated() {
+        for (gi, group) in GestureParams.groups.enumerated() where gi == 3 {
             let header = UILabel()
             header.text = L10n.isChinese ? group.0 : group.1
             header.font = .boldSystemFont(ofSize: 15)
@@ -578,6 +597,11 @@ final class FloatingOrb: NSObject {
                         GestureParams.setHostValue(
                             def.key, snapped)
                         render()
+                        if def.key == "hideW"
+                            || def.key == "hideH" {
+                            FloatingOrb.shared
+                                .showHidePreview()
+                        }
                     }, for: .valueChanged)
                 stack.addArrangedSubview(label)
                 stack.addArrangedSubview(slider)
@@ -605,6 +629,7 @@ final class FloatingOrb: NSObject {
         calibLabel.font = .systemFont(ofSize: 13)
         calibLabel.text = Calibration.suggestionText(
             chinese: L10n.isChinese)
+        calibLabel.isHidden = true
         stack.addArrangedSubview(calibLabel)
         let applyButton = UIButton(type: .system)
         applyButton.setTitle(
@@ -614,6 +639,7 @@ final class FloatingOrb: NSObject {
             Calibration.applySuggestion()
             self?.showParamsPanel()
         }, for: .touchUpInside)
+        applyButton.isHidden = true
         stack.addArrangedSubview(applyButton)
         let resetButton = UIButton(type: .system)
         resetButton.setTitle(
