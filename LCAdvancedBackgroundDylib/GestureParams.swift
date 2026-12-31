@@ -75,10 +75,10 @@ enum GestureParams {
             en: "Hide delay s", def: 3, lo: 0, hi: 5,
             step: 0.5, group: 3),
         Def(key: "hideW", zh: "隐藏触摸区宽 pt",
-            en: "Hidden touch width pt", def: 48, lo: 20,
+            en: "Hidden touch width pt", def: 36, lo: 20,
             hi: 48, step: 2, group: 3),
         Def(key: "hideH", zh: "隐藏触摸区高 pt",
-            en: "Hidden touch height pt", def: 180, lo: 60,
+            en: "Hidden touch height pt", def: 120, lo: 60,
             hi: 180, step: 2, group: 3),
     ]
 
