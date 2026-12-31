@@ -109,8 +109,7 @@ enum GestureParams {
     static func publish(_ key: String) {
         _ = notify_set_state(
             token(key),
-            UInt64(max(0, hostValue(key)) * 1000)
-                | (1 << 63))
+            UInt64(max(0, hostValue(key)) * 1000) + 1)
         _ = notify_post("com.jhon.lcab.param." + key)
     }
 
@@ -123,10 +122,12 @@ enum GestureParams {
     static func value(_ key: String) -> Double {
         var state: UInt64 = 0
         _ = notify_get_state(token(key), &state)
-        guard state & (1 << 63) != 0 else {
-            return defs.first { $0.key == key }!.def
+        let d = defs.first { $0.key == key }!
+        guard state > 0, state <= 10_000_000 else {
+            return d.def
         }
-        return Double(state & ~(1 << 63)) / 1000
+        let v = Double(state - 1) / 1000
+        return min(d.hi, max(d.lo, v))
     }
 
     static func resetDefaults() {
