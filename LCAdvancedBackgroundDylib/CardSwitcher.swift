@@ -23,6 +23,8 @@ enum L10n {
     static var settings: String { isChinese ? "设置" : "Settings" }
     static var entryStrip: String { isChinese ? "边缘细条" : "Edge Strip" }
     static var entryGesture: String { isChinese ? "上滑手势" : "Swipe Up" }
+    static var cardStandard: String { isChinese ? "平铺卡片" : "Flat Cards" }
+    static var cardStack: String { isChinese ? "iOS 堆叠" : "iOS Stack" }
     static var clearAllTitle: String {
         isChinese ? "清理全部应用？" : "Close all apps?"
     }
@@ -67,6 +69,14 @@ enum L10n {
 // LC高级后台 — iOS-style card switcher for running multitask
 // windows. Tap a card to switch, swipe it up (or tap ✕) to close
 // that app, bottom glass bar for minimize-all / clear-all.
+
+enum CardStyle: Int {
+    case standard = 0, iosStack = 1
+    static var current: CardStyle {
+        get { CardStyle(rawValue: UserDefaults.standard.integer(forKey: "LCAB.cardStyle")) ?? .standard }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "LCAB.cardStyle") }
+    }
+}
 
 final class CardSwitcher: NSObject, UIScrollViewDelegate,
                           UIGestureRecognizerDelegate {
