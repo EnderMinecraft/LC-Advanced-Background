@@ -420,7 +420,7 @@ final class FloatingOrb: NSObject {
             primaryAction: UIAction { [weak self] _ in
                 self?.closePanel()
             })
-        bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight]
         bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
 
@@ -622,10 +622,10 @@ final class FloatingOrb: NSObject {
         card.frame = CGRect(x: (size.width - 280) / 2,
                             y: (size.height - fit.height - 28) / 2,
                             width: 280, height: fit.height + 28)
-        card.autoresizingMask = [.flexibleTopMargin,
+        card.autoresizingMask = UIView.AutoresizingMask([.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
-                                 .flexibleRightMargin]
+                                 .flexibleRightMargin])
         stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
@@ -648,7 +648,7 @@ final class FloatingOrb: NSObject {
             primaryAction: UIAction { [weak self] _ in
                 self?.closePanel()
             })
-        bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight]
         bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
 
@@ -657,15 +657,15 @@ final class FloatingOrb: NSObject {
         card.frame = CGRect(
             x: (size.width - 320) / 2, y: 60,
             width: 320, height: 200)
-        card.autoresizingMask = [.flexibleTopMargin,
+        card.autoresizingMask = UIView.AutoresizingMask([.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
-                                 .flexibleRightMargin]
+                                 .flexibleRightMargin])
         vc.view.addSubview(card)
 
         let scroll = UIScrollView(
             frame: card.bounds.insetBy(dx: 20, dy: 14))
-        scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        scroll.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
         card.contentView.addSubview(scroll)
 
         let stack = UIStackView()
