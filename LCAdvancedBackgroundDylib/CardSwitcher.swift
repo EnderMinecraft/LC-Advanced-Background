@@ -13,13 +13,18 @@ enum LCABLog {
 }
 
 enum L10n {
-    private static var isChinese: Bool {
+    static var isChinese: Bool {
         Locale.preferredLanguages.first?
             .hasPrefix("zh") ?? false
     }
     static var minimize: String { isChinese ? "收起" : "Minimize" }
     static var clear: String { isChinese ? "清理" : "Clear" }
     static var back: String { isChinese ? "返回" : "Back" }
+    static var settings: String { isChinese ? "设置" : "Settings" }
+    static var entryStrip: String { isChinese ? "边缘细条" : "Edge Strip" }
+    static var entryGesture: String { isChinese ? "上滑手势" : "Swipe Up" }
+    static var cardStandard: String { isChinese ? "平铺卡片" : "Flat Cards" }
+    static var cardStack: String { isChinese ? "iOS 堆叠" : "iOS Stack" }
     static var clearAllTitle: String {
         isChinese ? "清理全部应用？" : "Close all apps?"
     }
@@ -36,7 +41,7 @@ enum L10n {
     static var width: String { isChinese ? "宽度" : "Width" }
     static var height: String { isChinese ? "高度" : "Height" }
     static var opacity: String {
-        isChinese ? "透明度" : "Opacity"
+        isChinese ? "不透明度" : "Opacity"
     }
     static var presetSquare: String {
         isChinese ? "方块" : "Square"
@@ -51,6 +56,7 @@ enum L10n {
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
+<<<<<<< HEAD
     static var gestureSection: String {
         isChinese ? "底部手势（实验性）" : "Bottom Gesture (Experimental)"
     }
@@ -76,6 +82,14 @@ enum L10n {
     }
     static var stripSection: String {
         isChinese ? "边缘细条" : "Edge Strip"
+=======
+    static var autoHide: String {
+        isChinese ? "自动隐藏细条" : "Auto-hide Strip"
+    }
+    static var entryBoth: String {
+        isChinese ? "细条+上滑（实验）"
+            : "Strip + Swipe (Experimental)"
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
     }
 }
 
@@ -83,6 +97,14 @@ enum L10n {
 // LC高级后台 — iOS-style card switcher for running multitask
 // windows. Tap a card to switch, swipe it up (or tap ✕) to close
 // that app, bottom glass bar for minimize-all / clear-all.
+
+enum CardStyle: Int {
+    case standard = 0, iosStack = 1
+    static var current: CardStyle {
+        get { CardStyle(rawValue: UserDefaults.standard.integer(forKey: "LCAB.cardStyle")) ?? .standard }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "LCAB.cardStyle") }
+    }
+}
 
 final class CardSwitcher: NSObject, UIScrollViewDelegate,
                           UIGestureRecognizerDelegate {
@@ -103,12 +125,26 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     // MARK: - Presentation
 
+    /// Clear all per-app state when an app closes, whichever
+    /// path closed it.
+    static func forget(_ uuid: String) {
+        locked.remove(uuid)
+        paused.remove(uuid)
+        minimizedUUIDs.remove(uuid)
+        barVerified.remove(uuid)
+        barRetry[uuid] = nil
+        SwitcherCardView.snapshots[uuid] = nil
+        if pinnedFrontUUID == uuid { pinnedFrontUUID = nil }
+    }
+
     func show(manager: NSObject) {
         guard window == nil else { return }
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first else { return }
         self.manager = manager
         isOpen = true
+        SwipeUpTest.noteToggle()
+        SwipeUpTest.refresh(force: true)
 
         let window = UIWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(
@@ -148,7 +184,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         buildUI(in: viewController.view)
         rebuildCards()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        // Reload during the fade-in so the fresh capture
+        // lands before cards settle, not as a visible
+        // refresh after opening.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             [weak self] in
             guard let self, self.isOpen else { return }
             self.cards.forEach { $0.reloadThumbnail() }
@@ -160,6 +199,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // zero and every card got the side scale, so cards
         // looked equal-sized until the first swipe.
         viewController.view.layoutIfNeeded()
+<<<<<<< HEAD
+=======
+        if CardStyle.current == .iosStack, let first = cards.first {
+            let stride = first.bounds.width * 0.80
+            let frontIdx = entries.lastIndex(where: {
+                $0.view.map { !$0.isHidden && Self.isMaximized($0) } ?? false
+            }) ?? max(cards.count - 1, 0)
+            scrollView?.contentOffset = CGPoint(
+                x: CGFloat(frontIdx) * stride, y: 0)
+        }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         updateScrollEffects()
         viewController.view.alpha = 0
         UIView.animate(withDuration: 0.25) {
@@ -169,6 +219,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // into its card; other cards stagger in.
         if !UIAccessibility.isReduceMotionEnabled {
             viewController.view.layoutIfNeeded()
+<<<<<<< HEAD
             for (i, card) in cards.enumerated() {
                 // Keep the scroll-effect scale; only add a
                 // rise offset on top of it.
@@ -182,6 +233,27 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     initialSpringVelocity: 0,
                     options: .allowUserInteraction) {
                     card.alpha = 1
+=======
+            let count = cards.count
+            for (i, card) in cards.enumerated() {
+                // Keep the scroll-effect scale & alpha; only add a
+                // rise offset on top of visible cards.
+                let base = card.transform
+                let targetAlpha = card.alpha
+                guard targetAlpha > 0.01 else { continue }
+                let order = CardStyle.current == .iosStack
+                    ? (count - 1 - i) : i
+                card.alpha = 0
+                card.transform = base.concatenating(
+                    CGAffineTransform(translationX: 0, y: 24))
+                UIView.animate(
+                    withDuration: 0.35,
+                    delay: Double(min(order, 4)) * 0.04,
+                    usingSpringWithDamping: 0.85,
+                    initialSpringVelocity: 0,
+                    options: .allowUserInteraction) {
+                    card.alpha = targetAlpha
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
                     card.transform = base
                 }
             }
@@ -224,6 +296,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     func dismiss(animated: Bool = true) {
         guard let window else { return }
         isOpen = false
+        SwipeUpTest.noteToggle()
+        SwipeUpTest.resetDeferral()
         let finish = {
             window.isHidden = true
             if self.window === window {
@@ -271,7 +345,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         self.headerLabel = headerLabel
 
 
-        let scrollView = UIScrollView()
+        let scrollView = CardScrollView()
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.decelerationRate = .fast
         scrollView.delegate = self
@@ -290,8 +364,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
              #selector(minimizeAllTapped)),
             ("trash", L10n.clear, .systemRed,
              #selector(clearAllTapped)),
-            ("arrow.uturn.backward", L10n.back, .systemGreen,
-             #selector(backgroundTapped)),
+            ("gearshape", L10n.settings, UIColor(white: 0.92, alpha: 1),
+             #selector(settingsTapped)),
         ]
         for (index, action) in actions.enumerated() {
             let button = UIButton(type: .system)
@@ -325,7 +399,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let scrollView else { return }
         let savedOffset = scrollView.contentOffset
         cards.forEach { $0.removeFromSuperview() }
-        entries = RunningApps.shared.liveEntries()
+        let rawEntries = RunningApps.shared.liveEntries()
+        entries = CardStyle.current == .iosStack
+            ? rawEntries.reversed() : rawEntries
         // Thumbnails come from guest captures; the card falls
         // back to a host scene snapshot, then the app icon.
         cards = entries.map { entry in
@@ -340,8 +416,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             }
             card.isLocked = Self.locked.contains(entry.uuid)
             card.onLock = { [weak card] in
+<<<<<<< HEAD
                 Self.locked.formSymmetricDifference([entry.uuid])
                 card?.isLocked = Self.locked.contains(entry.uuid)
+=======
+                if CardStyle.current == .iosStack {
+                    FloatingOrb.shared.showSettingsPanel()
+                } else {
+                    Self.locked.formSymmetricDifference([entry.uuid])
+                    card?.isLocked = Self.locked.contains(entry.uuid)
+                }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
             }
             scrollView.addSubview(card)
             return card
@@ -373,11 +458,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let scrollView else { return }
         let size = cardSize
+        let isStack = CardStyle.current == .iosStack
         // Stacked like the iOS switcher: cards overlap, the
         // centered one sits exactly in the middle on top.
         let stride = size.width * 0.80
         let sideInset = (bounds.width - size.width) / 2
-        let scrollY = (bounds.height - size.height) / 2 - 24
+        let scrollY = (bounds.height - size.height) / 2
+            + (isStack ? 12 : -24)
         scrollView.frame = CGRect(
             x: 0, y: scrollY, width: bounds.width, height: size.height)
         for (index, card) in cards.enumerated() {
@@ -416,8 +503,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         for index in 0..<3 {
             let x = (bounds.width - totalWidth) / 2
                 + CGFloat(index) * (buttonWidth + gap)
-            root.viewWithTag(200 + index)?.frame = CGRect(
+            let btn = root.viewWithTag(200 + index)
+            btn?.frame = CGRect(
                 x: x, y: barY, width: buttonWidth, height: buttonHeight)
+            btn?.isHidden = isStack
         }
     }
 
@@ -433,14 +522,52 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             + scrollView.bounds.width / 2
         var nearestIndex = 0
         var nearestDistance = CGFloat.greatestFiniteMagnitude
+        let isStack = CardStyle.current == .iosStack
         for (index, card) in cards.enumerated() {
+            let stride = max(card.bounds.width * 0.80, 1)
             let distance = abs(card.center.x - centerX)
+<<<<<<< HEAD
             let progress = min(distance / (card.bounds.width * 0.80), 1)
             let scale = 1 - progress * 0.04
             card.transform = CGAffineTransform(
                 scaleX: scale, y: scale)
             card.alpha = 1
             card.layer.zPosition = 100 - progress * 10
+=======
+            if isStack {
+                let u = (card.center.x - centerX) / stride
+                if u <= 0 {
+                    // 左侧历史堆叠：指数收敛回拉露边 + 缩小渐隐
+                    let depth = -u
+                    let scale = max(0.78, 1 - depth * 0.06)
+                    let fanLeft = -stride * 0.48
+                        * (1 - pow(0.56, depth))
+                    let tx = depth * stride + fanLeft + 12
+                    card.transform = CGAffineTransform(
+                        translationX: tx, y: 0)
+                        .scaledBy(x: scale, y: scale)
+                    card.alpha = depth < 3.4
+                        ? max(0, 1 - max(0, depth - 2.4)) : 0
+                    card.layer.zPosition = 100 - depth
+                } else {
+                    // 右侧滑出：拉开间距向右移出，不遮挡当前主卡
+                    let tx = u * stride * 0.35 + 12
+                    let scale = min(1.03, 1 + u * 0.02)
+                    card.transform = CGAffineTransform(
+                        translationX: tx, y: 0)
+                        .scaledBy(x: scale, y: scale)
+                    card.alpha = max(0, 1 - max(0, u - 0.88) * 2.5)
+                    card.layer.zPosition = 100 + u
+                }
+            } else {
+                let progress = min(distance / stride, 1)
+                let scale = 1 - progress * 0.04
+                card.transform = CGAffineTransform(
+                    scaleX: scale, y: scale)
+                card.alpha = 1
+                card.layer.zPosition = 100 - progress * 10
+            }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
             if distance < nearestDistance {
                 nearestDistance = distance
                 nearestIndex = index
@@ -480,8 +607,31 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     // MARK: - Actions
 
+    func applyCardStyle() {
+        guard isOpen, let scrollView else { return }
+        rebuildCards()
+        if let bounds = rootViewController?.view.bounds {
+            layout(bounds: bounds)
+        }
+        if let first = cards.first {
+            let stride = first.bounds.width * 0.80
+            let targetX = CardStyle.current == .iosStack
+                ? CGFloat(max(cards.count - 1, 0)) * stride : 0
+            scrollView.setContentOffset(
+                CGPoint(x: targetX, y: 0), animated: false)
+        }
+        updateScrollEffects()
+    }
+    @objc private func settingsTapped() {
+        FloatingOrb.shared.showSettingsPanel()
+    }
+
     @objc private func backgroundTapped() {
-        dismiss()
+        if CardStyle.current == .iosStack {
+            minimizeAllTapped()
+        } else {
+            dismiss()
+        }
     }
 
     /// Long press on a card: switch to the app and flip it
@@ -523,6 +673,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             Self.finishShrink(controller, entry: entry)
         } else {
             _ = controller.perform(maximize)
+<<<<<<< HEAD
             Self.applyWindowBorder(view, rounded: false)
         }
     }
@@ -548,6 +699,32 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                        maxF.maxY - size.height),
                 width: size.width, height: size.height)
         }
+=======
+        }
+    }
+
+    /// First free diagonal cascade slot (top-left to
+    /// bottom-right) so new windows do not stack exactly on
+    /// existing ones. Manually moved windows never relocate.
+    static func slotFrame(for entry: RunningAppEntry,
+                          size: CGSize,
+                          window: UIWindow) -> CGRect {
+        let maxF = window.frame.inset(by: window.safeAreaInsets)
+        let others = RunningApps.shared.liveEntries()
+            .compactMap { $0.view }
+            .filter {
+                $0 !== entry.view && !$0.isHidden
+                    && !isMaximized($0)
+            }
+        let frames = (0..<4).map { i in
+            CGRect(
+                x: maxF.minX
+                    + (maxF.width - size.width) * CGFloat(i) / 3,
+                y: min(maxF.minY + 40 + CGFloat(i) * 50,
+                       maxF.maxY - size.height),
+                width: size.width, height: size.height)
+        }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         return frames.first { f in
             !others.contains {
                 hypot($0.center.x - f.midX,
@@ -636,10 +813,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     static func syncWindowBar(_ entry: RunningAppEntry) {
+<<<<<<< HEAD
         guard let view = entry.view, !view.isHidden else { return }
         let maximized = isMaximized(view)
         applyWindowBorder(view, rounded: !maximized)
         guard view.alpha > 0.99, !maximized,
+=======
+        guard let view = entry.view, !view.isHidden,
+              view.alpha > 0.99, !isMaximized(view),
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
               let controller = controller(of: view),
               let bar = controller.value(forKey: "navigationBar")
                   as? UINavigationBar
@@ -795,10 +977,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private static var barRetry:
         [String: (count: Int, last: Date)] = [:]
     private static var paused = Set<String>()
+<<<<<<< HEAD
+=======
+    /// Apps minimized through the switcher; only these get
+    /// scene-background pausing. Merely-hidden views (shared
+    /// apps playing from LC2/LC3) must not be paused.
+    static var minimizedUUIDs = Set<String>()
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
     /// Cards protected from clear-all (pull down to toggle).
     /// In-memory only; single swipe-up still closes.
     static var locked = Set<String>()
 
+<<<<<<< HEAD
     /// iPadOS 26-style continuous rounded border on floating
     /// (non-maximized) windows; cleared when full-screen.
     static func applyWindowBorder(_ view: UIView, rounded: Bool) {
@@ -828,11 +1018,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let view = entry.view {
             applyWindowBorder(view, rounded: !isMaximized(view))
         }
+=======
+    /// Window bar: app icon on the left instead of the
+    /// centered name; three independent glass buttons.
+    private static func styleWindowBar(_ controller: NSObject,
+                                       entry: RunningAppEntry) {
+        guard let vc = controller as? UIViewController else { return }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         // Upstream declares its own navigationItem property;
         // read it via KVC so styling and the missing-check in
         // syncWindowBar look at the same object.
         guard let nav = controller.value(forKey: "navigationItem")
             as? UINavigationItem else { return }
+<<<<<<< HEAD
 
         // Already installed on this navigation item; keep its
         // captured actions and expansion state intact.
@@ -852,6 +1050,41 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let leftItem = UIBarButtonItem(customView: lights)
         if #available(iOS 26.0, *) {
             leftItem.hidesSharedBackground = true
+=======
+        let icon = AppIconLoader.icon(appName: entry.name)
+        if #available(iOS 26.0, *) {
+            let items = (nav.leftBarButtonItems ?? [])
+                + (nav.rightBarButtonItems ?? [])
+            let tintOn = UserDefaults.standard.object(
+                forKey: StripKey.tintButtons) as? Bool ?? true
+            let base = tintOn
+                ? (icon.map { tint(for: $0, name: entry.name) } ?? .label)
+                : .black
+            let color = base.resolvedColor(
+                with: (controller as? UIViewController)?.traitCollection ?? .current)
+            for item in items {
+                guard let action = item.action else { continue }
+                var config = UIButton.Configuration.glass()
+                config.image = item.image?
+                    .withTintColor(color,
+                                   renderingMode: .alwaysOriginal)
+                config.contentInsets = .zero
+                config.cornerStyle = .capsule
+                let button = UIButton(configuration: config)
+                button.widthAnchor.constraint(
+                    equalToConstant: 34).isActive = true
+                button.heightAnchor.constraint(
+                    equalToConstant: 34).isActive = true
+                button.addAction(UIAction {
+                    [weak target = item.target] _ in
+                    guard let target else { return }
+                    UIApplication.shared.sendAction(
+                        action, to: target, from: nil, for: nil)
+                }, for: .touchUpInside)
+                item.hidesSharedBackground = true
+                item.customView = button
+            }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         }
         nav.leftBarButtonItems = [leftItem]
         nav.rightBarButtonItems = nil
@@ -869,19 +1102,34 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             UIDeferredMenuElement.uncached { [weak nav] done in
                 done(nav?.titleMenuProvider?([])?.children ?? [])
             }
+<<<<<<< HEAD
         ])
         titleButton.sizeToFit()
         nav.titleView = titleButton
         vc.title = entry.name
         nav.title = entry.name
 
+=======
+            nav.leftBarButtonItem = item
+            vc.title = nil
+            nav.title = nil
+        }
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         // Reload the items so the bar actually picks up the
         // custom views, and mark this controller styled so
         // syncWindowBar stops guessing from bar geometry.
         let left = nav.leftBarButtonItems
+<<<<<<< HEAD
         nav.leftBarButtonItems = nil
         nav.rightBarButtonItems = nil
         nav.leftBarButtonItems = left
+=======
+        let right = nav.rightBarButtonItems
+        nav.leftBarButtonItems = nil
+        nav.rightBarButtonItems = nil
+        nav.leftBarButtonItems = left
+        nav.rightBarButtonItems = right
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         objc_setAssociatedObject(
             controller, &styledKey, true,
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -1002,6 +1250,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               scene.responds(to: update)
         else { return }
         let pause = view.isHidden && !isPiP(c)
+<<<<<<< HEAD
+=======
+            && minimizedUUIDs.contains(entry.uuid)
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         guard pause || paused.contains(entry.uuid),
               settings.value(forKey: "foreground") as? Bool == pause
         else { return }
@@ -1048,6 +1300,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     private func switchTo(_ entry: RunningAppEntry,
                           hero: Bool = false) {
+<<<<<<< HEAD
+=======
+        AutoTune.noteHit()
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         Self.pinnedFrontUUID = nil
         Self.lastCardSwitchUUID = entry.uuid
         Self.lastCardSwitchAt = Date()
@@ -1242,6 +1498,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // Strip the upstream shrink/fade so windows
                 // vanish instantly instead of animating out.
                 for entry in RunningApps.shared.liveEntries() {
+<<<<<<< HEAD
+=======
+                    Self.minimizedUUIDs.insert(entry.uuid)
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
                     guard let view = entry.view else { continue }
                     view.layer.removeAllAnimations()
                     view.transform = .identity
@@ -1438,25 +1698,30 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         onHold?()
     }
 
-    /// Scale the scroll effects gave this card, captured when a
-    /// vertical drag starts so dragging up does not snap the
-    /// card back to full size.
-    private var panBaseScale: CGFloat = 1
+    private var panBaseTransform: CGAffineTransform = .identity
+    private var panBaseAlpha: CGFloat = 1
 
     @objc private func cardPanned(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: superview)
         switch gesture.state {
         case .began:
-            panBaseScale = transform.a
+            panBaseTransform = transform
+            panBaseAlpha = alpha
         case .changed:
             // Pull-down gets rubber-band resistance instead
             // of a hard 40pt stop.
             let dy = translation.y < 0 ? translation.y
                 : 40 * (1 - 1 / (translation.y / 80 + 1))
+<<<<<<< HEAD
             transform = CGAffineTransform(
                 a: panBaseScale, b: 0, c: 0, d: panBaseScale,
                 tx: 0, ty: dy)
             alpha = max(0.35, 1 + dy / 320)
+=======
+            transform = panBaseTransform.concatenating(
+                CGAffineTransform(translationX: 0, y: dy))
+            alpha = max(0.35, panBaseAlpha * (1 + dy / 320))
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         case .ended, .cancelled:
             let velocity = gesture.velocity(in: superview).y
             if gesture.state == .ended, translation.y > 90 {
@@ -1476,7 +1741,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             } else {
                 // Spring back carrying the release velocity
                 // (signed, normalized by remaining distance).
+<<<<<<< HEAD
                 let distance = -transform.ty
+=======
+                let distance = -(transform.ty - panBaseTransform.ty)
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
                 let initial = abs(distance) > 1
                     ? max(-10, min(velocity / distance, 10)) : 0
                 UIView.animate(
@@ -1484,10 +1753,15 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                     usingSpringWithDamping: 0.85,
                     initialSpringVelocity: initial,
                     options: .allowUserInteraction) {
+<<<<<<< HEAD
                     self.transform = CGAffineTransform(
                         scaleX: self.panBaseScale,
                         y: self.panBaseScale)
                     self.alpha = 1
+=======
+                    self.transform = self.panBaseTransform
+                    self.alpha = self.panBaseAlpha
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
                 } completion: { _ in
                     self.onPanEnded?()
                 }
@@ -1556,6 +1830,7 @@ final class MaximizedObserver: NSObject {
     }
 }
 
+<<<<<<< HEAD
 // MARK: - iPadOS 26 Traffic Lights
 
 /// Compact left-aligned red/yellow/green window control dots
@@ -1873,5 +2148,24 @@ final class TrafficLightsView: UIView, UIGestureRecognizerDelegate {
     deinit {
         collapseTimer?.invalidate()
         removeOutsideTapRecognizer()
+=======
+
+private final class CardScrollView: UIScrollView {
+    override func hitTest(
+        _ point: CGPoint, with event: UIEvent?
+    ) -> UIView? {
+        guard !isHidden, alpha > 0.01,
+              isUserInteractionEnabled else { return nil }
+        for sub in subviews.sorted(by: {
+            $0.layer.zPosition > $1.layer.zPosition
+        }) {
+            let p = sub.convert(point, from: self)
+            if let hit = sub.hitTest(p, with: event) {
+                return hit
+            }
+        }
+        return self.point(inside: point, with: event)
+            ? self : nil
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
     }
 }

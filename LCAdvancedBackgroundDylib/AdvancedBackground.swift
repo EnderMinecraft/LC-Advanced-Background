@@ -1,5 +1,6 @@
 import ObjectiveC
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // LC高级后台 (LCEdgeDock) — auto-collapse the official multitask dock, and
 // replace its expanded state with a card-style app switcher.
@@ -79,9 +80,12 @@ private func mirrorToGlobalTweaks(selfPath: String) {
     _ = results
 }
 
+<<<<<<< HEAD
 @_silgen_name("LCABRegisterSettingsPage")
 private func registerAddOnSettingsPage()
 
+=======
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
@@ -108,6 +112,10 @@ public func lcEdgeDockStart() {
             // only load Tweaks/global, never UIAddOns, so this
             // runs from the mirrored copy.
             ThumbnailCapture.shared.start()
+<<<<<<< HEAD
+=======
+            SwipeUpGuest.install()
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         } else if selfPath.contains("/Tweaks/global/") {
             // Mirrored copy loaded into the host as a global
             // tweak: stay inert. The UIAddOns copy is the host
@@ -207,8 +215,12 @@ final class EdgeDockAutoCollapse: NSObject {
         CloseHook.install()
         BarHook.install()
         SnapHook.install()
+<<<<<<< HEAD
         registerAddOnSettingsPage()
+=======
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         FloatingOrb.shared.start(manager: manager)
+        SwipeUpTest.install(manager: manager)
     }
 
     private func waitForUI() {
@@ -395,6 +407,11 @@ final class EdgeDockHook: NSObject {
     @objc func ed_removeRunningApp(_ appUUID: String) {
         let manager = self as NSObject
         RunningApps.shared.unregister(uuid: appUUID)
+        // Every close path (card, official button, crash) ends
+        // here; clear per-app state so a reopened container
+        // (same UUID) starts clean.
+        CardSwitcher.forget(appUUID)
+        FloatingOrb.shared.forget(appUUID)
         let selector = NSSelectorFromString("ed_removeRunningApp:")
         guard let method = class_getInstanceMethod(
             type(of: manager), selector) else { return }
@@ -527,3 +544,495 @@ enum SnapHook {
             m, imp_implementationWithBlock(block))
     }
 }
+<<<<<<< HEAD
+=======
+
+/// Entry mode: strip is the stable primary entry; swipe-up is
+/// an optional experimental shortcut, off by default. In
+/// strip-only mode no gesture deferral is declared, so going
+/// Home stays a single swipe.
+enum EntryMode: Int {
+    case strip, gesture
+    static var current: EntryMode {
+        get {
+            EntryMode(rawValue: UserDefaults.standard
+                .integer(forKey: "LCAB.entryMode")) ?? .strip
+        }
+        set {
+            UserDefaults.standard.set(
+                newValue.rawValue, forKey: "LCAB.entryMode")
+        }
+    }
+}
+
+/// Swipe-up: defer the bottom system
+/// gesture while a multitask app is fullscreen, and catch the
+/// deferred edge pan to open the card switcher. Diagnostic is
+/// surfaced in the strip settings panel footer: query count,
+/// last returned edges, root controller class, last edge pan.
+enum SwipeUpTest {
+    static var diag = "swipe: not installed"
+    private static var installed = false
+    private static var queries = 0
+    private static var lastReturn = "-"
+    private static var notifies = 0
+    private static var lastActive: Bool?
+    private static var suppressed = false
+    private static var deferBottom = false
+    private static var lastToggleAt: CFTimeInterval = 0
+    private static var manager: NSObject?
+    private static var resignObservers: [NSObjectProtocol] = []
+    static let notificationName = "com.jhon.lcab.swipeup"
+
+    private static func refreshDiag() {
+        diag = "v0.9.11 mode=\(EntryMode.current.rawValue) "
+            + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
+            + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
+    }
+
+    /// Frontmost running app by z-order, not list order.
+    static func frontIsFullscreen() -> Bool {
+        let front = RunningApps.shared.liveEntries()
+            .compactMap { e -> (UIView, Int)? in
+                guard let v = e.view, !v.isHidden,
+                      v.alpha > 0.01, v.window != nil,
+                      let i = v.superview?.subviews
+                        .firstIndex(of: v)
+                else { return nil }
+                return (v, i)
+            }
+            .max { $0.1 < $1.1 }?.0
+        guard let front else { return false }
+        return CardSwitcher.isMaximized(front)
+    }
+
+    static func noteToggle() {
+        lastToggleAt = CACurrentMediaTime()
+    }
+
+    /// Single trigger entry from the guest.
+    static func fire() {
+        guard EntryMode.current != .strip,
+              let manager,
+              CACurrentMediaTime() - lastToggleAt > GestureParams.hostValue("cool"),
+              UIApplication.shared.applicationState == .active,
+              !CardSwitcher.shared.isOpen,
+              frontIsFullscreen()
+        else { return }
+        notifies += 1
+        noteToggle()
+        refreshDiag()
+        CardSwitcher.shared.show(manager: manager)
+        armResignRollback()
+    }
+
+    /// If the system also took this swipe, LC resigns active;
+    /// close internal cards instead of leaving both layers.
+    private static func armResignRollback() {
+        clearResignObservers()
+        let names: [NSNotification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIScene.willDeactivateNotification,
+        ]
+        for name in names {
+            resignObservers.append(
+                NotificationCenter.default.addObserver(
+                    forName: name, object: nil, queue: .main
+                ) { _ in
+                    AutoTune.noteFalse()
+                    CardSwitcher.shared.dismiss(animated: false)
+                    clearResignObservers()
+                })
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + GestureParams.hostValue("rollback")) {
+            clearResignObservers()
+        }
+    }
+
+    private static func clearResignObservers() {
+        for o in resignObservers {
+            NotificationCenter.default.removeObserver(o)
+        }
+        resignObservers = []
+    }
+
+    /// Toggle deferral off then on to reset the system's
+    /// one-shot deferred state after a trigger.
+    static func resetDeferral() {
+        guard EntryMode.current != .strip else { return }
+        suppressed = true
+        refresh(force: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + GestureParams.hostValue("reset")) {
+            suppressed = false
+            refresh(force: true)
+        }
+    }
+
+    private static func postMode() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(
+                (notificationName + (EntryMode.current == .gesture
+                    ? ".mode.on" : ".mode.off")) as CFString),
+            nil, nil, true)
+    }
+
+    /// Recompute cached deferral; notify system and guests
+    /// only on change (or when forced).
+    static func refresh(force: Bool = false) {
+        guard installed,
+              let scene = UIApplication.shared.connectedScenes.first
+                as? UIWindowScene,
+              let root = scene.windows.first?.rootViewController
+        else { return }
+        let active = EntryMode.current != .strip
+            && !CardSwitcher.shared.isOpen
+            && frontIsFullscreen()
+        deferBottom = active
+        if force || active != lastActive {
+            lastActive = active
+            root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+            postMode()
+            refreshDiag()
+        }
+    }
+
+    static func install(manager: NSObject) {
+        guard !installed else { return }
+        installed = true
+        self.manager = manager
+        let selector = NSSelectorFromString(
+            "preferredScreenEdgesDeferringSystemGestures")
+        var classes: [AnyClass] = [UIViewController.self]
+        if let scene = UIApplication.shared.connectedScenes.first
+            as? UIWindowScene,
+           let root = scene.windows.first?.rootViewController,
+           type(of: root) !== UIViewController.self {
+            classes.append(type(of: root))
+        }
+        for cls in classes {
+            guard let method = class_getInstanceMethod(cls, selector)
+            else { continue }
+            // Getter only reads the cached value.
+            let replacement: @convention(block)
+                (AnyObject) -> UIRectEdge = { _ in
+                queries += 1
+                let active = !suppressed && deferBottom
+                lastReturn = active ? "bottom" : "none"
+                return active ? .bottom : []
+            }
+            if cls === UIViewController.self {
+                method_setImplementation(
+                    method, imp_implementationWithBlock(replacement))
+            } else {
+                class_replaceMethod(
+                    cls, selector,
+                    imp_implementationWithBlock(replacement),
+                    method_getTypeEncoding(method))
+            }
+        }
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async { SwipeUpTest.fire() }
+            },
+            notificationName as CFString,
+            nil, .deliverImmediately)
+        // New guests ask for the current mode.
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    SwipeUpTest.postMode()
+                    GestureParams.publishAll()
+                }
+            },
+            (notificationName + ".hello") as CFString,
+            nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    Calibration.receive()
+                }
+            },
+            "com.jhon.lcab.calib" as CFString,
+            nil, .deliverImmediately)
+        GestureParams.publishAll()
+        refresh(force: true)
+        refreshDiag()
+    }
+}
+
+/// Guest side: multitask guest touches go to the guest
+/// process, so the swipe is caught here (this copy runs from
+/// Tweaks/global) and forwarded to the host. One window-level
+/// pan only; no overlay view, so tab-bar taps are untouched.
+enum SwipeUpGuest {
+    private static var installed = false
+    static var modeOn = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        attach(retries: 20)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    SwipeUpGuest.modeOn = true
+                }
+            },
+            (SwipeUpTest.notificationName + ".mode.on")
+                as CFString,
+            nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    SwipeUpGuest.modeOn = false
+                }
+            },
+            (SwipeUpTest.notificationName + ".mode.off")
+                as CFString,
+            nil, .deliverImmediately)
+        NotificationCenter.default.addObserver(
+            forName: UIWindow.didBecomeVisibleNotification,
+            object: nil, queue: .main
+        ) { note in
+            if let window = note.object as? UIWindow {
+                add(to: window)
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main
+        ) { _ in hello() }
+        hello()
+    }
+
+    private static func hello() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(
+                (SwipeUpTest.notificationName + ".hello")
+                    as CFString),
+            nil, nil, true)
+    }
+
+    private static func add(to window: UIWindow) {
+        if NSStringFromClass(type(of: window))
+            .contains("Keyboard") { return }
+        let exists = window.gestureRecognizers?.contains {
+            $0.delegate === SwipeUpGuestTarget.shared
+        } ?? false
+        guard !exists else { return }
+        let pan = SwipeZonePan(
+            target: SwipeUpGuestTarget.shared,
+            action: #selector(SwipeUpGuestTarget.handleZone(_:)))
+        pan.delegate = SwipeUpGuestTarget.shared
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delaysTouchesBegan = true
+        pan.delaysTouchesEnded = true
+        window.addGestureRecognizer(pan)
+    }
+
+    private static func attach(retries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            let windows = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }
+            if windows.isEmpty, retries > 0 {
+                attach(retries: retries - 1)
+                return
+            }
+            for window in windows { add(to: window) }
+        }
+    }
+}
+
+final class SwipeUpGuestTarget: NSObject,
+    UIGestureRecognizerDelegate {
+    static let shared = SwipeUpGuestTarget()
+    static var zoneHeight: CGFloat { CGFloat(GestureParams.value("zone")) }
+    private var fired = false
+    private weak var touch: UITouch?
+    private var calibStart: CGFloat = 0
+    private var calibPeakVel: CGFloat = 0
+    private var calibFireTravel: CGFloat = 0
+    private override init() { super.init() }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
+
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    ) -> Bool {
+        guard SwipeUpGuest.modeOn,
+              let w = g.view as? UIWindow,
+              !NSStringFromClass(type(of: w)).contains("Keyboard")
+        else { return false }
+        guard touch.location(in: w).y
+            >= w.bounds.height - Self.zoneHeight
+        else { return false }
+        if g.numberOfTouches == 0 {
+            self.touch = touch
+            calibStart = w.bounds.height
+                - touch.location(in: w).y
+            calibPeakVel = 0
+            calibFireTravel = 0
+        }
+        return true
+    }
+
+    /// Tab-bar recognizers wait for our verdict (bounded by
+    /// the hold window) so press animations don't play.
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        guard Self.isGuestRecognizer(other),
+              var v = other.view
+        else { return false }
+        while true {
+            if v is UITabBar || v is UIToolbar
+                || NSStringFromClass(type(of: v))
+                    .contains("TabBar") {
+                return true
+            }
+            guard let superview = v.superview
+            else { return false }
+            v = superview
+        }
+    }
+
+    func gestureRecognizerShouldBegin(
+        _ g: UIGestureRecognizer
+    ) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer
+        else { return true }
+        let t = pan.translation(in: pan.view)
+        return t.y < 0 && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio"))
+    }
+
+    @objc func handleZone(_ pan: UIPanGestureRecognizer) {
+        let t = pan.translation(in: pan.view)
+        let v = pan.velocity(in: pan.view).y
+        calibPeakVel = min(calibPeakVel, v)
+        if pan.state == .began {
+            fired = false
+            stealTouch(from: pan)
+        }
+        let hit = (pan.state == .changed
+                && t.y < -CGFloat(GestureParams.value("dist"))
+                && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio")))
+            || (pan.state == .ended
+                && (t.y < -CGFloat(
+                        GestureParams.value("fallback"))
+                    || v < -CGFloat(
+                        GestureParams.value("vel"))))
+        if hit, !fired {
+            fired = true
+            calibFireTravel = -t.y
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName(
+                    SwipeUpTest.notificationName as CFString),
+                nil, nil, true)
+        }
+        if pan.state == .ended || pan.state == .cancelled {
+            Calibration.send(
+                start: calibStart,
+                travel: fired ? calibFireTravel : -t.y,
+                vel: calibPeakVel,
+                ratio: abs(t.x) > 1
+                    ? abs(t.y) / abs(t.x) : 9,
+                fired: fired)
+        }
+    }
+
+    /// Cancel guest recognizers on this touch so tab bars and
+    /// scroll views don't act on the swipe. System gestures
+    /// are never touched.
+    private func stealTouch(from mine: UIGestureRecognizer) {
+        for g in touch?.gestureRecognizers ?? []
+        where g !== mine && Self.isGuestRecognizer(g)
+            && g.isEnabled {
+            g.isEnabled = false
+            g.isEnabled = true
+        }
+    }
+
+    static func isGuestRecognizer(
+        _ g: UIGestureRecognizer
+    ) -> Bool {
+        let name = NSStringFromClass(type(of: g))
+        if name.hasPrefix("_UISystemGesture")
+            || name.contains("Gate")
+            || name.contains("ScreenEdge")
+            || name.contains("Remote") {
+            return false
+        }
+        return !(g.view is UIWindow)
+    }
+}
+
+
+/// Zone pan that briefly holds touches (like scroll view
+/// delaysContentTouches) so tab-bar press animations don't
+/// play before the swipe is recognized. Times out to failure,
+/// handing the touch back to the guest.
+final class SwipeZonePan: UIPanGestureRecognizer {
+    var holdWindow: TimeInterval { GestureParams.value("hold") }
+    private var start: CGPoint = .zero
+    private var timeout: DispatchWorkItem?
+
+    override func touchesBegan(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        super.touchesBegan(touches, with: event)
+        guard state == .possible, let t = touches.first
+        else { return }
+        start = t.location(in: view)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.state == .possible
+            else { return }
+            self.state = .failed
+        }
+        timeout = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + holdWindow, execute: work)
+    }
+
+    override func touchesMoved(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        super.touchesMoved(touches, with: event)
+        guard state == .possible, let t = touches.first
+        else { return }
+        let p = t.location(in: view)
+        let dx = p.x - start.x, dy = p.y - start.y
+        if dy > CGFloat(GestureParams.value("dfail"))
+            || (abs(dx) > CGFloat(
+                    GestureParams.value("hfail"))
+                && abs(dx) > abs(dy)) {
+            state = .failed
+        }
+    }
+
+    override func reset() {
+        super.reset()
+        timeout?.cancel()
+        timeout = nil
+    }
+}
+>>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
