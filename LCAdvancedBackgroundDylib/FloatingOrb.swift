@@ -146,9 +146,13 @@ final class FloatingOrb: NSObject {
         // The 0.3s refresh must not fight an in-progress drag:
         // repositioning here would snap the strip back to its
         // saved edge mid-gesture.
-        let shouldHide = autoHideOn && panel == nil
+        let previewing = previewHideAt.map {
+            Date() < $0
+        } ?? false
+        let shouldHide = previewing
+            || (autoHideOn && panel == nil
             && !isDragging
-            && Date().timeIntervalSince(lastInteract) > GestureParams.hostValue("hideDelay")
+            && Date().timeIntervalSince(lastInteract) > GestureParams.hostValue("hideDelay"))
         if shouldHide != autoHidden {
             autoHidden = shouldHide
             lastFrame = .null
@@ -274,11 +278,10 @@ final class FloatingOrb: NSObject {
     func showHidePreview() {
         previewHideAt = Date().addingTimeInterval(1.2)
         lastFrame = .null
-        autoHidden = true
         refresh()
         button?.layer.borderWidth = 1.5
         button?.layer.borderColor =
-            UIColor.systemBlue.cgColor
+            UIColor.systemGreen.cgColor
         DispatchQueue.main.asyncAfter(
             deadline: .now() + 1.25) { [weak self] in
             guard let self,
