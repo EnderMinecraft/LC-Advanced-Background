@@ -200,24 +200,25 @@ enum Calibration {
             // Shortest successful travel bounds the trigger
             // distance; suggest slightly below it.
             let travels = pos.map(\.travel).sorted()
-            out["dist"] = Double(min(50, max(10,
+            out["dist"] = Double(min(30, max(10,
                 travels.first! - 2)))
-            out["fallback"] = Double(min(50, max(10,
+            out["fallback"] = Double(min(30, max(10,
                 travels.first! - 6)))
             let ratios = pos.map(\.ratio).sorted()
-            out["ratio"] = min(3, max(1,
+            // Cap at 2: higher only makes diagonal
+            // swipes fail, samples are already vertical.
+            out["ratio"] = min(2, max(1,
                 (ratios.first! * 0.8 * 10).rounded() / 10))
             let vels = pos.map(\.vel).sorted()
-            out["vel"] = Double(min(1000, max(200,
-                vels[vels.count / 4] / 50 * 50)))
+            // Velocity is a fallback path; suggest below
+            // the low quartile, capped at 600.
+            out["vel"] = Double(min(600, max(200,
+                Int(Double(vels[vels.count / 4]) * 0.8)
+                    / 50 * 50)))
         }
-        if neg.count >= 3 {
-            // Negative samples (taps, horizontal scrolls):
-            // keep fail thresholds above their movement.
-            out["hfail"] = 10
-            out["dfail"] = 4
-            out["hold"] = 0.12
-        }
+        _ = neg
+        // No data-driven algorithm yet for hold/hfail/dfail:
+        // no suggestion, never reset by one-tap apply.
         return out
     }
 
@@ -247,7 +248,10 @@ enum Calibration {
     }
 
     static func applySuggestion() {
-        for (key, v) in suggestions() {
+        // Zone is hint-only: samples can only come from
+        // inside the current zone, so auto-applying would
+        // expand it monotonically.
+        for (key, v) in suggestions() where key != "zone" {
             GestureParams.setHostValue(key, v)
         }
     }

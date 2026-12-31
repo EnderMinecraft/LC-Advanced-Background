@@ -849,6 +849,7 @@ final class SwipeUpGuestTarget: NSObject,
     private weak var touch: UITouch?
     private var calibStart: CGFloat = 0
     private var calibPeakVel: CGFloat = 0
+    private var calibFireTravel: CGFloat = 0
     private override init() { super.init() }
 
     func gestureRecognizer(
@@ -872,6 +873,7 @@ final class SwipeUpGuestTarget: NSObject,
             calibStart = w.bounds.height
                 - touch.location(in: w).y
             calibPeakVel = 0
+            calibFireTravel = 0
         }
         return true
     }
@@ -916,7 +918,8 @@ final class SwipeUpGuestTarget: NSObject,
         }
         if pan.state == .ended || pan.state == .cancelled {
             Calibration.send(
-                start: calibStart, travel: -t.y,
+                start: calibStart,
+                travel: fired ? calibFireTravel : -t.y,
                 vel: calibPeakVel,
                 ratio: abs(t.x) > 1
                     ? abs(t.y) / abs(t.x) : 9,
@@ -932,6 +935,7 @@ final class SwipeUpGuestTarget: NSObject,
                         GestureParams.value("vel"))))
         if hit, !fired {
             fired = true
+            calibFireTravel = -t.y
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 CFNotificationName(
