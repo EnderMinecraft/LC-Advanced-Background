@@ -225,11 +225,9 @@ final class FloatingOrb: NSObject {
         // Hidden touch area must exceed the normal hit
         // width (34 minimum), otherwise it never grows.
         let effW = autoHidden
-            ? max(hitW, landscape ? hideW * 0.75 : hideW)
-            : hitW
+            ? (landscape ? hideW * 0.75 : hideW) : hitW
         let effH = autoHidden
-            ? max(stripH,
-                  landscape ? hideH * 0.7 : hideH) : stripH
+            ? (landscape ? hideH * 0.7 : hideH) : stripH
         let x = onRight ? screen.width - effW : 0
         let y = min(max(screen.height * CGFloat(yRatio)
                             - effH / 2, 80),
@@ -661,6 +659,9 @@ final class FloatingOrb: NSObject {
             verticalFittingPriority: .fittingSizeLevel)
         stack.frame.size.height = fit.height
         scroll.contentSize = fit
+        card.frame.size.height = fit.height + 28
+        card.frame.origin.y =
+            (size.height - card.frame.height) / 2
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
         panel = panelWindow
