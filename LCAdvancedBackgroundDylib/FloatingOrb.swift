@@ -295,6 +295,9 @@ final class FloatingOrb: NSObject {
         }
     }
 
+    var stripWidthForClamp: CGFloat { stripW }
+    var stripHeightForClamp: CGFloat { stripH }
+
     func clampToastIfNeeded(key: String, value: Double) {
         let limit = key == "hideW"
             ? Double(stripW) : Double(stripH)
@@ -659,6 +662,17 @@ final class FloatingOrb: NSObject {
                                 .clampToastIfNeeded(
                                     key: def.key,
                                     value: snapped)
+                            let lim = def.key == "hideW"
+                                ? Double(FloatingOrb.shared
+                                    .stripWidthForClamp)
+                                : Double(FloatingOrb.shared
+                                    .stripHeightForClamp)
+                            if snapped < lim {
+                                slider.value = Float(lim)
+                                GestureParams.setHostValue(
+                                    def.key, lim)
+                                render()
+                            }
                         }
                     }, for: .valueChanged)
                 stack.addArrangedSubview(label)
