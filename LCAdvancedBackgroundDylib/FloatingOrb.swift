@@ -133,7 +133,14 @@ final class FloatingOrb: NSObject {
             liveUUIDs: Set(live.map(\.uuid)))
 
         let entries = RunningApps.shared.liveEntries()
-        guard !entries.isEmpty, !CardSwitcher.shared.isOpen,
+        let previewingEarly = previewHideAt.map {
+            Date() < $0
+        } ?? false
+        let gestureHidden = EntryMode.current == .gesture
+            && SwipeUpTest.frontIsFullscreen()
+        guard !entries.isEmpty,
+              (!CardSwitcher.shared.isOpen || previewingEarly),
+              (!gestureHidden || previewingEarly),
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene }).first
         else {
@@ -406,7 +413,7 @@ final class FloatingOrb: NSObject {
         guard gesture.state == .began, panel == nil,
               let scene = window?.windowScene else { return }
         let panelWindow = UIWindow(windowScene: scene)
-        panelWindow.windowLevel = .alert - 1
+        panelWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 2)
         let vc = UIViewController()
         let bg = UIButton(
             frame: vc.view.bounds,
@@ -631,7 +638,7 @@ final class FloatingOrb: NSObject {
         guard let scene = window?.windowScene else { return }
         closePanel()
         let panelWindow = UIWindow(windowScene: scene)
-        panelWindow.windowLevel = .alert - 1
+        panelWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 2)
         let vc = UIViewController()
         let bg = UIButton(
             frame: vc.view.bounds,
