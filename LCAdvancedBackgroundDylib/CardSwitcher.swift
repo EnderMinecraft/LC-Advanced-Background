@@ -21,6 +21,8 @@ enum L10n {
     static var clear: String { isChinese ? "清理" : "Clear" }
     static var back: String { isChinese ? "返回" : "Back" }
     static var settings: String { isChinese ? "设置" : "Settings" }
+    static var entryStrip: String { isChinese ? "边缘细条" : "Edge Strip" }
+    static var entryGesture: String { isChinese ? "上滑手势" : "Swipe Up" }
     static var clearAllTitle: String {
         isChinese ? "清理全部应用？" : "Close all apps?"
     }
@@ -292,7 +294,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             ("trash", L10n.clear, .systemRed,
              #selector(clearAllTapped)),
             ("gearshape", L10n.settings, UIColor(white: 0.92, alpha: 1),
-             #selector(backgroundTapped)),
+             #selector(settingsTapped)),
         ]
         for (index, action) in actions.enumerated() {
             let button = UIButton(type: .system)
@@ -480,6 +482,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     // MARK: - Actions
+
+    @objc private func settingsTapped() {
+        FloatingOrb.shared.showSettingsPanel()
+    }
 
     @objc private func backgroundTapped() {
         dismiss()
