@@ -236,6 +236,10 @@ final class FloatingOrb: NSObject {
     private func closePanel() {
         panel?.isHidden = true
         panel = nil
+        // Apply parameter changes once, on panel close,
+        // not live while sliders move.
+        lastFrame = .null
+        touchInteract()
     }
 
     @objc private func longPressed(

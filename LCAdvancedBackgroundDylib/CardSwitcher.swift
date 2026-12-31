@@ -143,7 +143,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         buildUI(in: viewController.view)
         rebuildCards()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        // Reload during the fade-in so the fresh capture
+        // lands before cards settle, not as a visible
+        // refresh after opening.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             [weak self] in
             guard let self, self.isOpen else { return }
             self.cards.forEach { $0.reloadThumbnail() }
