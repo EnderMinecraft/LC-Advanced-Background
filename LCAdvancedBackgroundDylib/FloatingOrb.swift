@@ -224,10 +224,13 @@ final class FloatingOrb: NSObject {
         let hideH = CGFloat(GestureParams.hostValue("hideH"))
         // Hidden touch area must exceed the normal hit
         // width (34 minimum), otherwise it never grows.
+        // Hidden size never below the visible strip.
         let effW = autoHidden
-            ? (landscape ? hideW * 0.75 : hideW) : hitW
+            ? max(stripW,
+                  landscape ? hideW * 0.75 : hideW) : hitW
         let effH = autoHidden
-            ? (landscape ? hideH * 0.7 : hideH) : stripH
+            ? max(stripH,
+                  landscape ? hideH * 0.7 : hideH) : stripH
         let x = onRight ? screen.width - effW : 0
         let y = min(max(screen.height * CGFloat(yRatio)
                             - effH / 2, 80),
