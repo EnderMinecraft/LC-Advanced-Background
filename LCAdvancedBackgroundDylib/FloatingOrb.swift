@@ -308,7 +308,46 @@ final class FloatingOrb: NSObject {
     }
 
     private var toastWindow: UIWindow?
+    private weak var toastLabel: UILabel?
+    private var toastHideWork: DispatchWorkItem?
     func showToast(_ text: String) {
+        if let hostView = panel?.rootViewController?.view {
+            let label: UILabel
+            if let existing = toastLabel,
+               existing.superview === hostView {
+                label = existing
+            } else {
+                label = UILabel()
+                label.font = .systemFont(
+                    ofSize: 13, weight: .medium)
+                label.textColor = .white
+                label.backgroundColor = UIColor.black
+                    .withAlphaComponent(0.82)
+                label.textAlignment = .center
+                label.layer.cornerRadius = 16
+                label.layer.masksToBounds = true
+                label.isUserInteractionEnabled = false
+                hostView.addSubview(label)
+                toastLabel = label
+            }
+            label.text = text
+            label.sizeToFit()
+            let w = min(hostView.bounds.width - 32,
+                        label.bounds.width + 28)
+            label.frame = CGRect(
+                x: (hostView.bounds.width - w) / 2,
+                y: 56, width: w, height: 32)
+            hostView.bringSubviewToFront(label)
+            label.alpha = 1
+            toastHideWork?.cancel()
+            let work = DispatchWorkItem { [weak label] in
+                label?.alpha = 0
+            }
+            toastHideWork = work
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + 1.4, execute: work)
+            return
+        }
         guard let scene = window?.windowScene else {
             return
         }
@@ -662,19 +701,43 @@ final class FloatingOrb: NSObject {
                                 .clampToastIfNeeded(
                                     key: def.key,
                                     value: snapped)
+                        }
+                    }, for: .valueChanged)
+                if def.key == "hideW"
+                    || def.key == "hideH" {
+                    slider.addAction(
+                        UIAction { [weak slider] _ in
+                            guard let slider else {
+                                return
+                            }
                             let lim = def.key == "hideW"
                                 ? Double(FloatingOrb.shared
                                     .stripWidthForClamp)
                                 : Double(FloatingOrb.shared
                                     .stripHeightForClamp)
-                            if snapped < lim {
-                                slider.value = Float(lim)
+                            let snappedLim = ceil(
+                                lim / def.step) * def.step
+                            if Double(slider.value)
+                                < snappedLim {
+                                FloatingOrb.shared
+                                    .clampToastIfNeeded(
+                                        key: def.key,
+                                        value: Double(
+                                            slider.value))
+                                slider.setValue(
+                                    Float(snappedLim),
+                                    animated: true)
                                 GestureParams.setHostValue(
-                                    def.key, lim)
+                                    def.key, snappedLim)
                                 render()
+                                FloatingOrb.shared
+                                    .showHidePreview()
                             }
-                        }
-                    }, for: .valueChanged)
+                        },
+                        for: [.touchUpInside,
+                              .touchUpOutside,
+                              .touchCancel])
+                }
                 stack.addArrangedSubview(label)
                 stack.addArrangedSubview(slider)
             }
