@@ -80,12 +80,9 @@ private func mirrorToGlobalTweaks(selfPath: String) {
     _ = results
 }
 
-<<<<<<< HEAD
 @_silgen_name("LCABRegisterSettingsPage")
 private func registerAddOnSettingsPage()
 
-=======
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
@@ -112,10 +109,7 @@ public func lcEdgeDockStart() {
             // only load Tweaks/global, never UIAddOns, so this
             // runs from the mirrored copy.
             ThumbnailCapture.shared.start()
-<<<<<<< HEAD
-=======
             SwipeUpGuest.install()
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         } else if selfPath.contains("/Tweaks/global/") {
             // Mirrored copy loaded into the host as a global
             // tweak: stay inert. The UIAddOns copy is the host
@@ -215,10 +209,7 @@ final class EdgeDockAutoCollapse: NSObject {
         CloseHook.install()
         BarHook.install()
         SnapHook.install()
-<<<<<<< HEAD
         registerAddOnSettingsPage()
-=======
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         FloatingOrb.shared.start(manager: manager)
         SwipeUpTest.install(manager: manager)
     }
@@ -544,8 +535,6 @@ enum SnapHook {
             m, imp_implementationWithBlock(block))
     }
 }
-<<<<<<< HEAD
-=======
 
 /// Entry mode: strip is the stable primary entry; swipe-up is
 /// an optional experimental shortcut, off by default. In
@@ -1035,4 +1024,3 @@ final class SwipeZonePan: UIPanGestureRecognizer {
         timeout = nil
     }
 }
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b

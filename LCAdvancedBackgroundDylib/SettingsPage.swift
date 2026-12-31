@@ -38,6 +38,8 @@ final class BottomGestureController: NSObject {
     private var lastDeferred = false
     private var lastAutoHide = false
     private var didTriggerForPan = false
+    private var holdTimer: Timer?
+    private weak var draggedView: UIView?
 
     private override init() { super.init() }
 
@@ -197,26 +199,178 @@ final class BottomGestureController: NSObject {
         catcherWindow = win
     }
 
+    private func cancelHoldTimer() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+    }
+
+    private func frontFullScreenView() -> UIView? {
+        func zOrder(_ view: UIView) -> Int {
+            view.superview?.subviews.firstIndex(of: view) ?? -1
+        }
+        return RunningApps.shared.liveEntries()
+            .compactMap { $0.view }
+            .filter { !$0.isHidden && $0.alpha > 0.1 && CardSwitcher.isMaximized($0) }
+            .max(by: { zOrder($0) < zOrder($1) })
+    }
+
+    private func applyDragVisual(translationY: CGFloat) {
+        guard let view = draggedView else { return }
+        let dy = min(0, translationY)
+        let raw = abs(dy) / 260
+        let progress = raw <= 1 ? raw : 1 + 0.18 * (1 - 1 / raw)
+        let scale = max(0.72, 1.0 - progress * 0.22)
+        let liftY = dy * 0.55
+
+        view.layer.cornerCurve = .continuous
+        view.layer.cornerRadius = min(40, progress * 38)
+        view.clipsToBounds = progress > 0.005
+        view.transform = CGAffineTransform(translationX: 0, y: liftY)
+            .scaledBy(x: scale, y: scale)
+    }
+
+    private func resetDraggedView(animated: Bool) {
+        guard let view = draggedView else { return }
+        draggedView = nil
+        let restore = {
+            view.transform = .identity
+            view.alpha = 1
+            CardSwitcher.applyWindowBorder(
+                view, rounded: !CardSwitcher.isMaximized(view))
+        }
+        if animated {
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                usingSpringWithDamping: 0.85,
+                initialSpringVelocity: 0,
+                options: [.allowUserInteraction, .beginFromCurrentState],
+                animations: restore
+            )
+        } else {
+            UIView.performWithoutAnimation(restore)
+        }
+    }
+
+    private func triggerSwitcher() {
+        guard !didTriggerForPan, let manager = self.manager else { return }
+        didTriggerForPan = true
+        cancelHoldTimer()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        catcherWindow?.isHidden = true
+        CardSwitcher.shared.show(manager: manager)
+        // Reset the shrunken host view once the switcher covers it.
+        let viewToReset = draggedView
+        draggedView = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            guard let view = viewToReset else { return }
+            UIView.performWithoutAnimation {
+                view.transform = .identity
+                view.alpha = 1
+                CardSwitcher.applyWindowBorder(
+                    view, rounded: !CardSwitcher.isMaximized(view))
+            }
+        }
+    }
+
+    private func triggerMinimizeAll() {
+        guard !didTriggerForPan, let manager = self.manager else { return }
+        didTriggerForPan = true
+        cancelHoldTimer()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        catcherWindow?.isHidden = true
+
+        let finishMinimize = {
+            let selector = NSSelectorFromString("minimizeAllWindowsWithExcept:")
+            if manager.responds(to: selector) {
+                UIView.performWithoutAnimation {
+                    _ = manager.perform(selector, with: nil)
+                }
+            }
+            for entry in RunningApps.shared.liveEntries() {
+                guard let view = entry.view else { continue }
+                view.layer.removeAllAnimations()
+                view.transform = .identity
+                view.alpha = 1
+                CardSwitcher.applyWindowBorder(
+                    view, rounded: !CardSwitcher.isMaximized(view))
+                view.isHidden = true
+            }
+            self.draggedView = nil
+        }
+
+        if let view = draggedView {
+            UIView.animate(
+                withDuration: 0.22,
+                delay: 0,
+                options: [.curveEaseIn, .beginFromCurrentState],
+                animations: {
+                    view.layer.cornerCurve = .continuous
+                    view.layer.cornerRadius = 42
+                    view.clipsToBounds = true
+                    view.transform = CGAffineTransform(
+                        translationX: 0, y: -140
+                    ).scaledBy(x: 0.52, y: 0.52)
+                    view.alpha = 0
+                },
+                completion: { _ in
+                    finishMinimize()
+                }
+            )
+        } else {
+            finishMinimize()
+        }
+    }
+
     @objc private func handleBottomPan(_ gesture: UIPanGestureRecognizer) {
+        let swipeThreshold: CGFloat = -28
+        let flickVelocity: CGFloat = -280
+        let stillSpeed: CGFloat = 140
+        let holdDelay: TimeInterval = 0.24
+
         switch gesture.state {
         case .began:
             didTriggerForPan = false
-        case .changed, .ended:
+            cancelHoldTimer()
+            draggedView = frontFullScreenView()
+        case .changed:
             guard !didTriggerForPan else { return }
             let translation = gesture.translation(in: nil)
             let velocity = gesture.velocity(in: nil)
-            if translation.y < -22 || velocity.y < -220 {
-                didTriggerForPan = true
-                guard let manager = self.manager else { return }
-                UIImpactFeedbackGenerator(style: .light)
-                    .impactOccurred()
-                catcherWindow?.isHidden = true
-                CardSwitcher.shared.show(manager: manager)
+            applyDragVisual(translationY: translation.y)
+            if translation.y < swipeThreshold {
+                if abs(velocity.y) < stillSpeed {
+                    if holdTimer == nil {
+                        holdTimer = Timer.scheduledTimer(
+                            withTimeInterval: holdDelay,
+                            repeats: false
+                        ) { [weak self] _ in
+                            self?.triggerSwitcher()
+                        }
+                    }
+                } else {
+                    cancelHoldTimer()
+                }
+            } else {
+                cancelHoldTimer()
             }
-            if gesture.state == .ended {
-                didTriggerForPan = false
+        case .ended:
+            cancelHoldTimer()
+            if !didTriggerForPan {
+                let translation = gesture.translation(in: nil)
+                let velocity = gesture.velocity(in: nil)
+                if translation.y < swipeThreshold || velocity.y < flickVelocity {
+                    triggerMinimizeAll()
+                } else {
+                    resetDraggedView(animated: true)
+                }
             }
-        case .cancelled:
+            didTriggerForPan = false
+        case .cancelled, .failed:
+            cancelHoldTimer()
+            if !didTriggerForPan {
+                resetDraggedView(animated: true)
+            }
             didTriggerForPan = false
         default:
             break

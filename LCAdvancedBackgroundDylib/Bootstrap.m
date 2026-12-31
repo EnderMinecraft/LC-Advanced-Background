@@ -27,7 +27,6 @@ const char *LCEdgeDockSelfPath(void) {
     }
     return NULL;
 }
-<<<<<<< HEAD
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
@@ -50,5 +49,3 @@ void LCABRegisterSettingsPage(void) {
     [helper performSelector:sel withObject:builder];
 #pragma clang diagnostic pop
 }
-=======
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b

@@ -7,12 +7,9 @@ enum StripKey {
     static let alpha = "LCAB.stripAlpha"
     static let radius = "LCAB.stripRadius"
     static let tintButtons = "LCAB.tintButtons"
-<<<<<<< HEAD
     static let bottomGestureMode = "LCAB.bottomGestureMode"
     static let autoHideHome = "LCAB.autoHideHome"
-=======
     static let autoHide = "LCAB.autoHide"
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
 }
 
 // MARK: - Edge strip entry (our own control, not the dock's)
@@ -574,24 +571,10 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-<<<<<<< HEAD
-        logLabel.text = "v0.9.0"
-        /* diagnostics
-            + (CardSwitcher.mirrorStatus.isEmpty
-                ? "" : " " + CardSwitcher.mirrorStatus)
-            + (CardSwitcher.lastThumbPixels.isEmpty
-                ? "" : " thumb " + CardSwitcher.lastThumbPixels)
-            + (CardSwitcher.lastZAction.isEmpty
-                ? "" : " z " + CardSwitcher.lastZAction)
-        */
-        logLabel.textAlignment = .center
-        stack.addArrangedSubview(logLabel)
-=======
         logLabel.text = "v0.9.11"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
 
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         let fit = stack.systemLayoutSizeFitting(
