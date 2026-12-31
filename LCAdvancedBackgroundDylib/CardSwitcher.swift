@@ -271,7 +271,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         self.headerLabel = headerLabel
 
 
-        let scrollView = UIScrollView()
+        let scrollView = CardScrollView()
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.decelerationRate = .fast
         scrollView.delegate = self
@@ -1049,6 +1049,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     private func switchTo(_ entry: RunningAppEntry,
                           hero: Bool = false) {
+        AutoTune.noteHit()
         Self.pinnedFrontUUID = nil
         Self.lastCardSwitchUUID = entry.uuid
         Self.lastCardSwitchAt = Date()
@@ -1555,5 +1556,25 @@ final class MaximizedObserver: NSObject {
             //     "bar-now " + entry.name + " "
             //     + CardSwitcher.timeStamp()
         }
+    }
+}
+
+
+private final class CardScrollView: UIScrollView {
+    override func hitTest(
+        _ point: CGPoint, with event: UIEvent?
+    ) -> UIView? {
+        guard !isHidden, alpha > 0.01,
+              isUserInteractionEnabled else { return nil }
+        for sub in subviews.sorted(by: {
+            $0.layer.zPosition > $1.layer.zPosition
+        }) {
+            let p = sub.convert(point, from: self)
+            if let hit = sub.hitTest(p, with: event) {
+                return hit
+            }
+        }
+        return self.point(inside: point, with: event)
+            ? self : nil
     }
 }

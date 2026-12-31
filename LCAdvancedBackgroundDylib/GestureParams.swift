@@ -55,7 +55,7 @@ enum GestureParams {
             step: 0.1, group: 0),
         Def(key: "hold", zh: "按住等待 秒",
             en: "Hold window s", def: 0.12, lo: 0, hi: 0.3,
-            step: 0.01, group: 1),
+            step: 0.005, group: 1),
         Def(key: "hfail", zh: "横滑放弃 pt",
             en: "Horizontal fail pt", def: 10, lo: 2, hi: 30,
             step: 1, group: 1),
@@ -106,10 +106,19 @@ enum GestureParams {
         publish(key)
     }
 
+    static func effectiveHostValue(_ key: String) -> Double {
+        let base = hostValue(key)
+        guard key == "dist", AutoTune.enabled else {
+            return base
+        }
+        let d = defs.first { $0.key == "dist" }!
+        return min(d.hi, max(d.lo, base + AutoTune.offset))
+    }
+
     static func publish(_ key: String) {
         _ = notify_set_state(
             token(key),
-            UInt64(max(0, hostValue(key)) * 1000) + 1)
+            UInt64(max(0, effectiveHostValue(key)) * 1000) + 1)
         _ = notify_post("com.jhon.lcab.param." + key)
     }
 
@@ -131,6 +140,7 @@ enum GestureParams {
     }
 
     static func resetDefaults() {
+        AutoTune.reset()
         for d in defs {
             UserDefaults.standard.removeObject(
                 forKey: "LCAB.param." + d.key)
@@ -251,6 +261,7 @@ enum Calibration {
     }
 
     static func applySuggestion() {
+        AutoTune.reset()
         // Zone is hint-only: samples can only come from
         // inside the current zone, so auto-applying would
         // expand it monotonically.
@@ -261,9 +272,9 @@ enum Calibration {
 }
 
 
-/// Auto-tune: 2-bit saturation counter, bidirectional.
-/// Positive bias = too dull (misses), negative = too
-/// sensitive (false triggers). Host outcomes decide.
+/// Auto-tune: 2-bit saturation counter adjusting a
+/// bounded offset on top of the user's dist base.
+/// The base value is never overwritten.
 enum AutoTune {
     static var enabled: Bool {
         get {
@@ -273,11 +284,29 @@ enum AutoTune {
         set {
             UserDefaults.standard.set(
                 newValue, forKey: "LCAB.autoTune")
+            bias = 0
+            GestureParams.publish("dist")
+        }
+    }
+
+    static var offset: Double {
+        get {
+            UserDefaults.standard.object(
+                forKey: "LCAB.autoTuneOffset") as? Double ?? 0
+        }
+        set {
+            UserDefaults.standard.set(
+                newValue, forKey: "LCAB.autoTuneOffset")
         }
     }
 
     private static var bias = 0
     private static let limit = 2
+
+    static func reset() {
+        offset = 0
+        bias = 0
+    }
 
     static func noteMiss() { step(+1) }
     static func noteFalse() { step(-1) }
@@ -289,15 +318,19 @@ enum AutoTune {
         guard enabled else { return }
         bias = max(-limit, min(limit, bias + d))
         guard abs(bias) == limit else { return }
-        let cur = GestureParams.hostValue("dist")
-        let next = bias > 0 ? cur - 2 : cur + 2
-        GestureParams.setHostValue(
-            "dist", min(30, max(12, next)))
+        offset = min(6, max(-6,
+            offset + (bias > 0 ? -2 : 2)))
         bias = 0
+        GestureParams.publish("dist")
     }
 
     static func observe(_ s: Calibration.Sample) {
-        guard enabled else { return }
-        if !s.fired && s.travel > 15 { noteMiss() }
+        guard enabled, !s.fired else { return }
+        let ratio = GestureParams.hostValue("ratio")
+        let eff = GestureParams.effectiveHostValue("dist")
+        if Double(s.ratio) >= ratio
+            && Double(s.travel) > max(14, eff * 0.65) {
+            noteMiss()
+        }
     }
 }

@@ -158,7 +158,7 @@ final class FloatingOrb: NSObject {
         let strip = UIWindow(windowScene: scene)
         strip.windowLevel = .alert
         strip.backgroundColor = .clear
-        let viewController = UIViewController()
+        let viewController = StripViewController()
         viewController.view.backgroundColor = .clear
 
         // Transparent liquid-glass strip; the window is wider
@@ -245,6 +245,12 @@ final class FloatingOrb: NSObject {
                 radius: .fixed(pref(StripKey.radius, 10)))
         }
         button?.frame = window.bounds
+    }
+
+    func rotationFinished() {
+        lastFrame = .null
+        window?.isHidden = false
+        refresh()
     }
 
     private func closePanel() {
@@ -695,5 +701,19 @@ final class FloatingOrb: NSObject {
             }
         }
         return nil
+    }
+}
+
+
+final class StripViewController: UIViewController {
+    override func viewWillTransition(
+        to size: CGSize,
+        with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        super.viewWillTransition(to: size, with: coordinator)
+        view.window?.isHidden = true
+        coordinator.animate(alongsideTransition: nil) { _ in
+            FloatingOrb.shared.rotationFinished()
+        }
     }
 }
