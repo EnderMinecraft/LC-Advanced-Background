@@ -56,7 +56,7 @@ enum L10n {
     }
     static var gestureFooter: String {
         isChinese
-            ? "开启后全屏多任务应用需要上滑两次才能返回桌面（类似全屏游戏）。选择「双击返回 + 上滑切换」时，首次上滑会打开卡片切换器。"
+            ? "开启后全屏多任务应用需要上滑两次才能返回桌面（类似全屏游戏）。选择「双滑返回 + 上滑切换」时，首次上滑会打开卡片切换器。"
             : "Requires two upward swipes to go Home in full-screen multitask apps (like full-screen games). In Double-Flick + Switcher mode, the first swipe up opens the card switcher."
     }
     static var homeBarGesture: String {

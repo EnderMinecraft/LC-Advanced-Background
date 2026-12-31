@@ -26,7 +26,7 @@ enum BottomGestureMode: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Home bar deferral + optional bottom swipe-up catcher
+// MARK: - Home bar deferral + bottom swipe-up catcher
 
 final class BottomGestureController: NSObject {
     static let shared = BottomGestureController()
@@ -50,19 +50,19 @@ final class BottomGestureController: NSObject {
     }
 
     private func shouldDefer() -> Bool {
-        let mode = BottomGestureMode.current
-        guard mode != .off else { return false }
-        return hasVisibleFullScreenApp
+        BottomGestureMode.current != .off && hasVisibleFullScreenApp
     }
 
     private func shouldAutoHide() -> Bool {
-        let enabled = UserDefaults.standard.bool(
-            forKey: StripKey.autoHideHome)
-        return enabled && hasVisibleFullScreenApp
+        UserDefaults.standard.bool(forKey: StripKey.autoHideHome)
+            && hasVisibleFullScreenApp
     }
 
     func update(manager: NSObject?) {
-        self.manager = manager
+        // Never overwrite a valid dock manager with nil (e.g. from apply()).
+        if let manager {
+            self.manager = manager
+        }
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
               let rootVC = scene.windows.first?.rootViewController
@@ -95,7 +95,7 @@ final class BottomGestureController: NSObject {
     func apply() {
         lastDeferred = !shouldDefer()
         lastAutoHide = !shouldAutoHide()
-        update(manager: manager)
+        update(manager: self.manager)
     }
 
     private func installHooksIfNeeded(on rootVC: UIViewController) {
@@ -165,8 +165,8 @@ final class BottomGestureController: NSObject {
 
     private func ensureCatcher(in scene: UIWindowScene) {
         let bounds = scene.coordinateSpace.bounds
-        let width: CGFloat = min(180, bounds.width * 0.45)
-        let height: CGFloat = 24
+        let width: CGFloat = min(200, bounds.width * 0.5)
+        let height: CGFloat = 36
         let frame = CGRect(
             x: (bounds.width - width) / 2,
             y: bounds.height - height,
@@ -181,14 +181,17 @@ final class BottomGestureController: NSObject {
         }
 
         let win = UIWindow(windowScene: scene)
-        win.windowLevel = .alert - 1
+        // Match FloatingOrb's windowLevel so the catcher reliably sits above
+        // full-screen multitask guest windows.
+        win.windowLevel = .alert
         win.backgroundColor = .clear
         win.frame = frame
 
         let vc = UIViewController()
-        vc.view.backgroundColor = .clear
+        vc.view.backgroundColor = UIColor.black.withAlphaComponent(0.01)
         let pan = UIPanGestureRecognizer(
             target: self, action: #selector(handleBottomPan(_:)))
+        pan.cancelsTouchesInView = true
         vc.view.addGestureRecognizer(pan)
         win.rootViewController = vc
         catcherWindow = win
@@ -198,19 +201,22 @@ final class BottomGestureController: NSObject {
         switch gesture.state {
         case .began:
             didTriggerForPan = false
-        case .changed:
+        case .changed, .ended:
             guard !didTriggerForPan else { return }
             let translation = gesture.translation(in: nil)
             let velocity = gesture.velocity(in: nil)
-            if translation.y < -35 || velocity.y < -350 {
+            if translation.y < -22 || velocity.y < -220 {
                 didTriggerForPan = true
-                guard let manager else { return }
+                guard let manager = self.manager else { return }
                 UIImpactFeedbackGenerator(style: .light)
                     .impactOccurred()
                 catcherWindow?.isHidden = true
                 CardSwitcher.shared.show(manager: manager)
             }
-        case .ended, .cancelled:
+            if gesture.state == .ended {
+                didTriggerForPan = false
+            }
+        case .cancelled:
             didTriggerForPan = false
         default:
             break
