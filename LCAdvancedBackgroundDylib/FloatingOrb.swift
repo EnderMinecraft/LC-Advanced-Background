@@ -420,7 +420,7 @@ final class FloatingOrb: NSObject {
             primaryAction: UIAction { [weak self] _ in
                 self?.closePanel()
             })
-        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight]
+        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
         bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
 
@@ -648,7 +648,7 @@ final class FloatingOrb: NSObject {
             primaryAction: UIAction { [weak self] _ in
                 self?.closePanel()
             })
-        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight]
+        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
         bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
 
