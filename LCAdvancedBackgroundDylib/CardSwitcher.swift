@@ -338,7 +338,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let scrollView else { return }
         let savedOffset = scrollView.contentOffset
         cards.forEach { $0.removeFromSuperview() }
-        entries = RunningApps.shared.liveEntries()
+        let rawEntries = RunningApps.shared.liveEntries()
+        entries = CardStyle.current == .iosStack
+            ? rawEntries.reversed() : rawEntries
         // Thumbnails come from guest captures; the card falls
         // back to a host scene snapshot, then the app icon.
         cards = entries.map { entry in
@@ -353,8 +355,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             }
             card.isLocked = Self.locked.contains(entry.uuid)
             card.onLock = { [weak card] in
-                Self.locked.formSymmetricDifference([entry.uuid])
-                card?.isLocked = Self.locked.contains(entry.uuid)
+                if CardStyle.current == .iosStack {
+                    FloatingOrb.shared.showSettingsPanel()
+                } else {
+                    Self.locked.formSymmetricDifference([entry.uuid])
+                    card?.isLocked = Self.locked.contains(entry.uuid)
+                }
             }
             scrollView.addSubview(card)
             return card
@@ -498,7 +504,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     @objc private func backgroundTapped() {
-        dismiss()
+        if CardStyle.current == .iosStack {
+            minimizeAllTapped()
+        } else {
+            dismiss()
+        }
     }
 
     /// Long press on a card: switch to the app and flip it
