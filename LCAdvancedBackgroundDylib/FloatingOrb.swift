@@ -635,10 +635,13 @@ final class FloatingOrb: NSObject {
     }
 
     func showSettingsPanel() {
-        guard let scene = window?.windowScene else { return }
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).first
+        else { return }
         closePanel()
         let panelWindow = UIWindow(windowScene: scene)
-        panelWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 2)
+        panelWindow.windowLevel = UIWindow.Level(
+            rawValue: UIWindow.Level.alert.rawValue + 2)
         let vc = UIViewController()
         let bg = UIButton(
             frame: vc.view.bounds,
@@ -646,270 +649,193 @@ final class FloatingOrb: NSObject {
                 self?.closePanel()
             })
         bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        bg.backgroundColor = UIColor.black
-            .withAlphaComponent(0.2)
+        bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
+
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         card.frame = CGRect(
             x: (size.width - 320) / 2, y: 60,
-            width: 320, height: size.height - 120)
-        card.autoresizingMask = [.flexibleHeight]
+            width: 320, height: 200)
+        card.autoresizingMask = [.flexibleTopMargin,
+                                 .flexibleBottomMargin,
+                                 .flexibleLeftMargin,
+                                 .flexibleRightMargin]
         vc.view.addSubview(card)
-        let scroll = UIScrollView(frame: card.bounds
-            .insetBy(dx: 20, dy: 14))
-        scroll.autoresizingMask = [.flexibleWidth,
-                                   .flexibleHeight]
+
+        let scroll = UIScrollView(
+            frame: card.bounds.insetBy(dx: 20, dy: 14))
+        scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         card.contentView.addSubview(scroll)
+
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 4
+        stack.spacing = 10
         stack.frame = CGRect(
-            x: 0, y: 0, width: scroll.bounds.width,
-            height: 10)
+            x: 0, y: 0, width: scroll.bounds.width, height: 10)
         scroll.addSubview(stack)
-        for (gi, group) in GestureParams.groups.enumerated() where gi == 3 {
-            let header = UILabel()
-            header.text = L10n.isChinese ? group.0 : group.1
-            header.font = .boldSystemFont(ofSize: 15)
-            stack.addArrangedSubview(header)
-            for def in GestureParams.defs
-            where def.group == gi {
+
+        let relayout = { [weak vc, weak card, weak scroll, weak stack] in
+            guard let vc, let card, let scroll, let stack else { return }
+            let s = vc.view.bounds.size
+            let fit = stack.systemLayoutSizeFitting(
+                CGSize(width: scroll.bounds.width,
+                       height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel)
+            stack.frame.size.height = fit.height
+            scroll.contentSize = fit
+            let h = min(s.height - 100, fit.height + 28)
+            card.frame = CGRect(
+                x: (s.width - 320) / 2,
+                y: (s.height - h) / 2,
+                width: 320, height: h)
+        }
+
+        // 顶部：入口二选一（纯手势下在此切回细条）
+        let entrySeg = UISegmentedControl(
+            items: [L10n.entryStrip, L10n.entryGesture])
+        entrySeg.selectedSegmentIndex = EntryMode.current.rawValue
+        entrySeg.addAction(UIAction { [weak self, weak entrySeg] _ in
+            guard let self, let entrySeg else { return }
+            EntryMode.current = EntryMode(
+                rawValue: entrySeg.selectedSegmentIndex) ?? .strip
+            SwipeUpTest.refresh(force: true)
+            self.refresh()
+            self.showSettingsPanel()
+        }, for: .valueChanged)
+        stack.addArrangedSubview(entrySeg)
+
+        // （Step 3 在此处插入卡片模式分段控件 styleSeg）
+
+        if EntryMode.current == .strip {
+            // 纯细条：自动隐藏展开式设置（不显示自动调节）
+            let hideRow = UIStackView()
+            hideRow.axis = .horizontal
+            hideRow.alignment = .center
+            let hideLabel = UILabel()
+            hideLabel.text = L10n.autoHide
+            hideLabel.font = .systemFont(ofSize: 14)
+            hideRow.addArrangedSubview(hideLabel)
+            let hideSwitch = UISwitch()
+            hideSwitch.isOn = autoHideOn
+            hideRow.addArrangedSubview(hideSwitch)
+            stack.addArrangedSubview(hideRow)
+
+            let hideSubStack = UIStackView()
+            hideSubStack.axis = .vertical
+            hideSubStack.spacing = 4
+            hideSubStack.isHidden = !autoHideOn
+            hideSubStack.alpha = autoHideOn ? 1 : 0
+            for def in GestureParams.defs where def.group == 3 {
                 let label = UILabel()
                 label.font = .systemFont(ofSize: 13)
                 let slider = UISlider()
                 slider.minimumValue = Float(def.lo)
                 slider.maximumValue = Float(def.hi)
-                slider.value = Float(
-                    GestureParams.hostValue(def.key))
+                slider.value = Float(GestureParams.hostValue(def.key))
                 let render = { [weak label, weak slider] in
                     guard let label, let slider else { return }
-                    let name = L10n.isChinese
-                        ? def.zh : def.en
-                    label.text = name + ": "
-                        + String(format: "%g",
-                                 Double(slider.value))
+                    let v = String(format: "%g", Double(slider.value))
+                    switch def.key {
+                    case "hideDelay":
+                        label.text = L10n.isChinese
+                            ? "隐藏延时 \(v) 秒"
+                            : "Hide Delay \(v) s"
+                    case "hideW":
+                        label.text = L10n.isChinese
+                            ? "隐藏触摸区域宽度: \(v) pt"
+                            : "Hidden Touch Width: \(v) pt"
+                    default:
+                        label.text = L10n.isChinese
+                            ? "隐藏触摸区域高度: \(v) pt"
+                            : "Hidden Touch Height: \(v) pt"
+                    }
                 }
                 render()
-                slider.addAction(
-                    UIAction { [weak slider] _ in
+                slider.addAction(UIAction { [weak slider] _ in
+                    guard let slider else { return }
+                    let snapped = (Double(slider.value) / def.step)
+                        .rounded() * def.step
+                    slider.value = Float(snapped)
+                    GestureParams.setHostValue(def.key, snapped)
+                    render()
+                    if def.key == "hideW" || def.key == "hideH" {
+                        FloatingOrb.shared.showHidePreview()
+                        FloatingOrb.shared.clampToastIfNeeded(
+                            key: def.key, value: snapped)
+                    }
+                }, for: .valueChanged)
+                if def.key == "hideW" || def.key == "hideH" {
+                    slider.addAction(UIAction { [weak slider] _ in
                         guard let slider else { return }
-                        let snapped = (Double(slider.value)
-                            / def.step).rounded() * def.step
-                        slider.value = Float(snapped)
-                        GestureParams.setHostValue(
-                            def.key, snapped)
-                        render()
-                        if def.key == "hideW"
-                            || def.key == "hideH" {
-                            FloatingOrb.shared
-                                .showHidePreview()
-                            FloatingOrb.shared
-                                .clampToastIfNeeded(
-                                    key: def.key,
-                                    value: snapped)
+                        let lim = def.key == "hideW"
+                            ? Double(FloatingOrb.shared.stripWidthForClamp)
+                            : Double(FloatingOrb.shared.stripHeightForClamp)
+                        let snappedLim = ceil(lim / def.step) * def.step
+                        if Double(slider.value) < snappedLim {
+                            FloatingOrb.shared.clampToastIfNeeded(
+                                key: def.key, value: Double(slider.value))
+                            slider.setValue(Float(snappedLim), animated: true)
+                            GestureParams.setHostValue(def.key, snappedLim)
+                            render()
+                            FloatingOrb.shared.showHidePreview()
                         }
-                    }, for: .valueChanged)
-                if def.key == "hideW"
-                    || def.key == "hideH" {
-                    slider.addAction(
-                        UIAction { [weak slider] _ in
-                            guard let slider else {
-                                return
-                            }
-                            let lim = def.key == "hideW"
-                                ? Double(FloatingOrb.shared
-                                    .stripWidthForClamp)
-                                : Double(FloatingOrb.shared
-                                    .stripHeightForClamp)
-                            let snappedLim = ceil(
-                                lim / def.step) * def.step
-                            if Double(slider.value)
-                                < snappedLim {
-                                FloatingOrb.shared
-                                    .clampToastIfNeeded(
-                                        key: def.key,
-                                        value: Double(
-                                            slider.value))
-                                slider.setValue(
-                                    Float(snappedLim),
-                                    animated: true)
-                                GestureParams.setHostValue(
-                                    def.key, snappedLim)
-                                render()
-                                FloatingOrb.shared
-                                    .showHidePreview()
-                            }
-                        },
-                        for: [.touchUpInside,
-                              .touchUpOutside,
-                              .touchCancel])
+                    }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
                 }
-                stack.addArrangedSubview(label)
-                stack.addArrangedSubview(slider)
+                hideSubStack.addArrangedSubview(label)
+                hideSubStack.addArrangedSubview(slider)
             }
-        }
-        let tuneRow = UIStackView()
-        tuneRow.axis = .horizontal
-        tuneRow.alignment = .center
-        let tuneLabel = UILabel()
-        tuneLabel.text = L10n.isChinese
-            ? "自动调节（实验）" : "Auto-tune (Experimental)"
-        tuneLabel.font = .systemFont(ofSize: 14)
-        tuneRow.addArrangedSubview(tuneLabel)
-        let tuneSwitch = UISwitch()
-        tuneSwitch.isOn = AutoTune.enabled
-        tuneSwitch.addAction(
-            UIAction { [weak tuneSwitch] _ in
+            stack.addArrangedSubview(hideSubStack)
+
+            hideSwitch.addAction(UIAction {
+                [weak self, weak hideSwitch, weak hideSubStack] _ in
+                guard let self, let hideSwitch, let hideSubStack
+                else { return }
+                self.defaults.set(hideSwitch.isOn,
+                                  forKey: StripKey.autoHide)
+                self.touchInteract()
+                UIView.animate(withDuration: 0.25, delay: 0,
+                               usingSpringWithDamping: 0.88,
+                               initialSpringVelocity: 0) {
+                    hideSubStack.isHidden = !hideSwitch.isOn
+                    hideSubStack.alpha = hideSwitch.isOn ? 1 : 0
+                    relayout()
+                }
+            }, for: .valueChanged)
+        } else {
+            // 纯手势（极简）：屏蔽细条设置，仅留切回细条 + 自动调节 + 恢复默认
+            let tuneRow = UIStackView()
+            tuneRow.axis = .horizontal
+            tuneRow.alignment = .center
+            let tuneLabel = UILabel()
+            tuneLabel.text = L10n.isChinese
+                ? "自动调节（实验）" : "Auto-tune (Experimental)"
+            tuneLabel.font = .systemFont(ofSize: 14)
+            tuneRow.addArrangedSubview(tuneLabel)
+            let tuneSwitch = UISwitch()
+            tuneSwitch.isOn = AutoTune.enabled
+            tuneSwitch.addAction(UIAction { [weak tuneSwitch] _ in
                 guard let tuneSwitch else { return }
                 AutoTune.enabled = tuneSwitch.isOn
             }, for: .valueChanged)
-        tuneRow.addArrangedSubview(tuneSwitch)
-        stack.addArrangedSubview(tuneRow)
-        let calibLabel = UILabel()
-        calibLabel.numberOfLines = 0
-        calibLabel.font = .systemFont(ofSize: 13)
-        calibLabel.text = Calibration.suggestionText(
-            chinese: L10n.isChinese)
-        calibLabel.isHidden = true
-        stack.addArrangedSubview(calibLabel)
-        let applyButton = UIButton(type: .system)
-        applyButton.setTitle(
-            L10n.isChinese ? "应用校准建议"
-                : "Apply Suggestion", for: .normal)
-        applyButton.addAction(UIAction { [weak self] _ in
-            Calibration.applySuggestion()
-            self?.showSettingsPanel()
-        }, for: .touchUpInside)
-        applyButton.isHidden = true
-        stack.addArrangedSubview(applyButton)
-        let resetButton = UIButton(type: .system)
-        resetButton.setTitle(
-            L10n.isChinese ? "恢复默认" : "Reset Defaults",
-            for: .normal)
-        resetButton.addAction(UIAction { [weak self] _ in
-            GestureParams.resetDefaults()
-            self?.showSettingsPanel()
-        }, for: .touchUpInside)
-        stack.addArrangedSubview(resetButton)
-        let fit = stack.systemLayoutSizeFitting(
-            CGSize(width: scroll.bounds.width,
-                   height: UIView
-                       .layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel)
-        stack.frame.size.height = fit.height
-        scroll.contentSize = fit
-        card.frame.size.height = fit.height + 28
-        card.frame.origin.y =
-            (size.height - card.frame.height) / 2
+            tuneRow.addArrangedSubview(tuneSwitch)
+            stack.addArrangedSubview(tuneRow)
+
+            let resetButton = UIButton(type: .system)
+            resetButton.setTitle(
+                L10n.isChinese ? "恢复默认" : "Reset Defaults",
+                for: .normal)
+            resetButton.addAction(UIAction { [weak self] _ in
+                GestureParams.resetDefaults()
+                self?.showSettingsPanel()
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(resetButton)
+        }
+
+        relayout()
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
         panel = panelWindow
-    }
-
-    @objc private func tapped() {
-        if autoHidden,
-           GestureParams.hostValue("hideDelay") > 0 {
-            touchInteract()
-            return
-        }
-        touchInteract()
-        // While the settings panel is open, tapping the strip
-        // closes it instead of opening the switcher.
-        if panel != nil {
-            closePanel()
-            return
-        }
-        guard let manager else { return }
-        // Press feedback: quick squash, then open.
-        if let window {
-            UIView.animate(withDuration: 0.08, animations: {
-                window.transform = CGAffineTransform(
-                    scaleX: 0.92, y: 0.92)
-            }, completion: { _ in
-                window.transform = .identity
-                window.isHidden = true
-                CardSwitcher.shared.show(manager: manager)
-            })
-        } else {
-            CardSwitcher.shared.show(manager: manager)
-        }
-    }
-
-    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
-        guard panel == nil, let window else { return }
-        let translation = gesture.translation(in: nil)
-        switch gesture.state {
-        case .began:
-            touchInteract()
-            isDragging = true
-            lastFrame = .null
-        case .changed:
-            isDragging = true
-            window.center = CGPoint(
-                x: window.center.x + translation.x,
-                y: window.center.y + translation.y)
-            gesture.setTranslation(.zero, in: nil)
-        case .ended, .cancelled:
-            isDragging = false
-            let screen = window.windowScene?.coordinateSpace.bounds
-                ?? window.bounds
-            let onRight = window.center.x > screen.width / 2
-            let land = screen.width > screen.height
-            defaults.set(onRight,
-                forKey: sideKey + (land ? ".land" : ".port"))
-            defaults.set(Double(window.center.y / screen.height),
-                forKey: yKey + (land ? ".land" : ".port"))
-            guard let scene = window.windowScene else { return }
-            UIView.animate(withDuration: 0.3, delay: 0,
-                           usingSpringWithDamping: 0.8,
-                           initialSpringVelocity: 0) {
-                self.positionWindow(in: scene)
-            }
-        default:
-            break
-        }
-    }
-
-    static func makeGlass(radius: CGFloat) -> UIVisualEffectView {
-        let v: UIVisualEffectView
-        if #available(iOS 26.0, *) {
-            v = UIVisualEffectView(
-                effect: UIGlassEffect(style: .regular))
-            v.cornerConfiguration = .corners(
-                radius: .fixed(Double(radius)))
-        } else {
-            v = UIVisualEffectView(effect: UIBlurEffect(
-                style: .systemThinMaterial))
-            v.layer.cornerRadius = radius
-            v.clipsToBounds = true
-        }
-        return v
-    }
-
-    static func dockView(of manager: NSObject) -> UIView? {
-        for child in Mirror(reflecting: manager).children
-        where child.label == "hostingController" {
-            if let controller = child.value as? UIViewController {
-                return controller.view
-            }
-        }
-        return nil
-    }
-}
-
-
-final class StripViewController: UIViewController {
-    override func viewWillTransition(
-        to size: CGSize,
-        with coordinator: UIViewControllerTransitionCoordinator
-    ) {
-        super.viewWillTransition(to: size, with: coordinator)
-        FloatingOrb.shared.beginRotation(
-            duration: coordinator.transitionDuration)
-        coordinator.animate(alongsideTransition: nil) { _ in
-            FloatingOrb.shared.rotationFinished()
-        }
     }
 }
