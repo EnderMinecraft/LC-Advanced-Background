@@ -69,6 +69,14 @@ final class FloatingOrb: NSObject {
     }
 
     private weak var cachedDock: UIView?
+    private var rotatingUntil: CFTimeInterval = 0
+    private var lastOrientation: UIInterfaceOrientation = .unknown
+
+    func beginRotation(duration: TimeInterval = 0.4) {
+        rotatingUntil = CACurrentMediaTime()
+            + max(duration, 0.3) + 0.05
+        window?.isHidden = true
+    }
 
     private func refresh() {
         guard let manager else { return }
@@ -145,8 +153,21 @@ final class FloatingOrb: NSObject {
             autoHidden = shouldHide
             lastFrame = .null
         }
+        if lastOrientation != .unknown,
+           scene.interfaceOrientation != lastOrientation {
+            lastOrientation = scene.interfaceOrientation
+            beginRotation(duration: 0.35)
+            return
+        }
+        lastOrientation = scene.interfaceOrientation
+        if CACurrentMediaTime() < rotatingUntil {
+            window?.isHidden = true
+            return
+        }
         if !isDragging {
-            positionWindow(in: scene)
+            UIView.performWithoutAnimation {
+                positionWindow(in: scene)
+            }
         }
         window?.isHidden = false
         // Covers opening a full-screen app from the LC home
@@ -158,8 +179,10 @@ final class FloatingOrb: NSObject {
         let strip = UIWindow(windowScene: scene)
         strip.windowLevel = .alert
         strip.backgroundColor = .clear
+        strip.isOpaque = false
         let viewController = StripViewController()
         viewController.view.backgroundColor = .clear
+        viewController.view.isOpaque = false
 
         // Transparent liquid-glass strip; the window is wider
         // than the strip so the tap target stays comfortable.
@@ -248,8 +271,8 @@ final class FloatingOrb: NSObject {
     }
 
     func rotationFinished() {
+        rotatingUntil = 0
         lastFrame = .null
-        window?.isHidden = false
         refresh()
     }
 
@@ -711,7 +734,8 @@ final class StripViewController: UIViewController {
         with coordinator: UIViewControllerTransitionCoordinator
     ) {
         super.viewWillTransition(to: size, with: coordinator)
-        view.window?.isHidden = true
+        FloatingOrb.shared.beginRotation(
+            duration: coordinator.transitionDuration)
         coordinator.animate(alongsideTransition: nil) { _ in
             FloatingOrb.shared.rotationFinished()
         }
