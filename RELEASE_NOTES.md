@@ -1,49 +1,62 @@
-## 更新内容
+# LC Advanced Background — v0.9.11 (Build 37) Release Notes
 
-<<<<<<< HEAD
-自 v0.8.5 以来的全部更新：
+**Comparison:** `HHYWYH/LC-Advanced-Background@f9152be` (`v0.8.5`) → `EnderMinecraft/LC-Advanced-Background@2fc05e0` (`v0.9.11`, build `37`, with conflict markers in `project.yml` and `RELEASE_NOTES.md` resolved)
 
-- **卡片截图高清化**：插件自动同步到客体加载位置，应用被打开过一次后卡片即为高清截图，不再模糊；离开前台时自动刷新截图。
-- **切换器动画**：打开时当前全屏应用缩小进卡片、其余卡片错峰进入；点卡片放大回全屏；打开即是中间大、两侧小的聚焦形态，不再先等大再变化。
-- **下拉锁定卡片**：卡片下拉可锁定，清理全部时保留被锁定的应用，锁图标有弹出反馈。
-- **小窗避让**：新小窗按对角阶梯自动避开已有小窗，不再完全重叠。
-- **最小化暂停**：最小化的视频应用自动暂停播放（后台播放/PiP 除外）。
-- **小窗顶栏即时出现**：缩成小窗的瞬间补齐顶栏，不再延迟滑入；多个小窗时同样即时。
-- **小窗不再刷新**：卡片切换到全屏应用后，小窗内容不再从底部刷新一遍。
-- **放大动画与边缘吸附**：长按卡片小窗放大回全屏带平滑动画；拖动小窗到屏幕边缘松手自动吸附贴边。
-- **启动兼容检查**：LiveContainer 内部接口变化时插件自动停用并记录日志，不再可能因找不到内部名称而崩溃。
-- 设置面板底部仅显示版本号，诊断日志已注释关闭。
-=======
-LC高级后台：液态玻璃细条呼出 iOS 式卡片切换器，支持小窗、锁定清理与中英文界面。
+**Diff summary (whitespace-ignored):** 16 files changed (`+3,530 / -233` lines) across 104 upstream commits (`f9152be..8e85b93`) and 18 fork commits ahead of `8e85b93` (including builds `30–37`).
 
-自 v0.9.10 以来：
+---
 
-- **上滑呼出（实验）体验大幅改进**：触发更稳定，连续上滑不再失效；上滑不再误触客体应用底部导航栏，也不再触发其按下动画；底栏点按保持正常响应；开启上滑后，客体应用底部区域的点按响应会有约 0.12 秒的轻微延迟，属正常现象。如遇上滑手势问题，欢迎到 issue #5 评论反馈。
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
+## Highlights (Fork Customizations)
 
-安装：推荐最新版 LiveContainer，将 dylib 放进 `Tweaks/UIAddOns` 文件夹并 Sign，不要开「注入到 LiveContainer 自身」开关；旧版稳定版（3.8.0 等，已被官方标记为过时）仍用模块根目录 + 注入开关。更新后重启一次 LiveContainer 即可，客体截图会自动同步，无需手动复制第二份。
+### iPadOS 26 Window Chrome
 
-## What's New
+* **Left-aligned traffic lights (`TrafficLightsView`):** Replaced the previous icon + right-aligned circular buttons with a compact liquid-glass pill on the left containing red (Close), yellow (Minimize), and green (Maximize) dots.
+* **Tap-to-enlarge interaction:** Tapping the capsule or any dot spring-animates it into enlarged `28pt` interactive buttons inside a `40pt` capsule, revealing crisp SF Symbols (`xmark`, `minus`, `arrow.up.left.and.arrow.down.right`) with light haptic feedback.
+* **Auto-dismiss:** Collapses automatically when tapping anywhere outside the capsule (via a non-blocking window `UITapGestureRecognizer`) or after a `3.5s` inactivity timer.
+* **Centered app title:** Displays the running app name centered in the navigation bar (`nav.titleView`) while preserving the official `titleMenuProvider` menu (including Picture in Picture) on tap.
+* **Rounded floating window borders (`applyWindowBorder`):** Applies continuous `26pt` corner radius (`cornerCurve = .continuous`) with a subtle `0.75pt` white rim border on non-maximized windows; resets cleanly to `0` when maximized.
 
-<<<<<<< HEAD
-Everything since v0.8.5:
+### LiveContainer UIAddOn Settings Page
 
-- **Sharp card thumbnails**: the plugin mirrors itself where guests load it, so cards become high-resolution after an app has been opened once; thumbnails refresh automatically when an app leaves the foreground.
-- **Switcher animations**: the front full-screen app shrinks into its card while other cards stagger in; tapping a card grows it back to full screen; the switcher opens already in the focused center-large form.
-- **Pull-down card lock**: pull a card down to lock it; clear-all keeps locked apps, with a lock-icon pop as feedback.
-- **Window avoidance**: new floating windows cascade diagonally instead of stacking exactly on existing ones.
-- **Minimize pause**: minimized video apps pause automatically (except background-play/PiP).
-- **Instant window bars**: bars appear the moment an app shrinks to a window, with no delayed slide-in, even with several windows open.
-- **No floating refresh**: floating window content no longer refreshes bottom-up after switching to a full-screen app.
-- **Maximize animation and edge snap**: smooth animation when long-pressing a windowed card back to full screen; drag a floating window near a screen edge and release to snap it against the edge.
-- **Startup compatibility check**: if LiveContainer's internal interfaces change, the plugin disables itself and logs instead of risking a crash.
-- Settings panel footer shows only the version; diagnostic logging is commented out.
-=======
-LC Advanced Background: a liquid-glass strip opens an iOS-style card switcher, with floating windows, lock-and-clear, and zh/en UI.
+* **Integrated into Add-Ons (`SettingsPage.swift` + `Bootstrap.m`):** Dynamically registers a native SwiftUI `Form` with `LCUITweakHelper.registerSettingsPage:` (host process only, safely skipped on older LiveContainer builds). Accessible at **Settings → Add-Ons → `LCAdvancedBackground.dylib`**.
+* **Home Bar Gesture dropdown (`Picker` with `.pickerStyle(.menu)`):**
+  * **Off (Default)** — passes straight through to upstream's `SwipeUpTest`.
+  * **Double-Flick Only** — defers the bottom edge (`preferredScreenEdgesDeferringSystemGestures = .bottom` with `childForScreenEdgesDeferringSystemGestures` returning `nil`) so the first swipe wakes the Home indicator and the second goes Home.
+  * **Double-Flick + Swipe-Up Switcher** — adds a bottom-edge transparent catcher window (`windowLevel = .alert`, `36pt` tall): **swipe up (release)** minimizes all windows, while **swipe up then hold (`0.24s`)** opens the card switcher.
+* **Live drag animation:** Tracks upward drags 1:1 on the GPU compositor by scaling down `entry.view` (`1.0 → ~0.78` with rubber-banding), lifting it (`dy * 0.55`), and morphing corners continuously (`0 → ~38pt`). Canceling springs back; minimizing shrinks upward and fades out before calling `minimizeAllWindowsWithExcept:`.
+* **Auto-Hide Home Indicator toggle:** Optional `prefersHomeIndicatorAutoHidden` support for full-screen multitask apps.
+* **Edge Strip settings:** Mirrors the width, height, opacity, corner radius sliders and **Icon Tint** toggle bound to the same `StripKey` `UserDefaults` keys.
 
-Since v0.9.10:
+### CI & Build
 
-- **Swipe-up entry (experimental) greatly improved**: triggering is stable across repeated swipes; swiping up no longer triggers the guest app's bottom tab bar or its press animation; tab-bar taps stay responsive; with swipe-up enabled, taps in the guest app's bottom area respond with a slight ~0.12s delay, which is expected. Swipe-gesture feedback is welcome on issue #5.
->>>>>>> 938fc3b791bca438a60098864b65e3ce7d86fc4b
+* Updated `.github/workflows/build-dylib.yml` to run on `macos-26-intel` and download the prebuilt `xcodegen.zip` directly from GitHub Releases (avoids Homebrew building XcodeGen from source on Intel x86_64).
 
-Install: latest LiveContainer recommended — place the dylib in `Tweaks/UIAddOns` and Sign it, without the "Inject into LiveContainer itself" toggle; older stable builds (3.8.0 etc., marked outdated upstream) still use the Modules root plus the inject toggle. Restart LiveContainer once after updating — guest capture syncs automatically, no second copy to maintain.
+---
+
+## Upstream & Fork Base Updates (`v0.8.5` → `v0.9.11`, Builds 2–37)
+
+### Card Switcher & iOS Stack Style
+
+* **Card stack & layout (Builds 35–37):** Added `CardStyle` enum, iOS-style stack ordering, lock indicator handling, and backdrop updates.
+* **Hero transitions:** Added full-screen-to-card reverse hero animation on open and card-to-full-screen hero transition on switch, plus staggered card entrance.
+* **Pull-down card lock:** Pull a card down to lock/protect it from **Clear All** (with spring-back velocity and rubber-banding).
+* **Hit-testing & cleanup:** Added `CardScrollView` hit-testing for overlapping scaled cards, `CardSwitcher.forget(_:)` to clear per-app state on close, and `minimizedUUIDs` so only switcher-minimized apps pause background scenes.
+* **Bottom bar:** Replaced the **Back** button with a **Settings** gear button tied directly to the settings panel (Builds 28–31).
+* **Instant window bars:** Added `MaximizedObserver` KVO on `isMaximized`, `styleBarNow`, `barVerified` caching, KVC `navigationItem` lookup, diagonal cascade window slots (`slotFrame`), and edge snap on drag release (`snapToEdge`).
+
+### Guest Swipe-Up Gesture & Edge Strip
+
+* **Guest-side bottom swipe-up (`SwipeUpTest` + `GestureParams.swift`):** Window-level guest pan recognizer that forwards to the host via Darwin notification, holds/cancels guest touches to suppress bottom tab bar flashes, and provides tunable sensitivity/auto-calibration parameters.
+* **Auto-hide edge strip (`FloatingOrb.swift`):** Auto-hides after an idle delay (default `3s`) while keeping an invisible enlarged touch target (`36×120`, smaller in landscape), hides during rotation, shows a rounded green preview frame while resizing, and adds snap-back + toast hints.
+
+### Thumbnails, Compatibility & Docs
+
+* **Sharper thumbnails (`Thumbnails.swift`):** Upgraded capture resolution (up to 1080px), added capture on resign-active, and moved switcher thumbnail reload earlier (`0.55s → 0.18s`).
+* **`UIAddOns` support (`AdvancedBackground.swift` / `Bootstrap.m`):** Added compatibility checks before touching upstream internals, `UIAddOns` install guidance, and automatic mirroring to `Tweaks/global` for guest capture.
+* **Documentation & assets:** Updated `README.md` (including link to the community iPadOS-style fork and `UIAddOns` install instructions) and added four demo GIFs (`docs/switcher.gif`, `docs/window.gif`, `docs/lock-clear.gif`, `docs/strip-settings.gif`).
+
+---
+
+## Fixes Included in This Export
+
+* Resolved leftover merge conflict markers in `project.yml` (`MARKETING_VERSION: "0.9.11"`, `CURRENT_PROJECT_VERSION: "37"`) and `RELEASE_NOTES.md` that caused `xcodegen generate` to fail.
