@@ -280,6 +280,7 @@ final class FloatingOrb: NSObject {
         previewHideAt = Date().addingTimeInterval(1.2)
         lastFrame = .null
         refresh()
+        button?.layer.cornerRadius = 12
         button?.layer.borderWidth = 1.5
         button?.layer.borderColor =
             UIColor.systemGreen.cgColor
@@ -289,7 +290,56 @@ final class FloatingOrb: NSObject {
                   let at = self.previewHideAt,
                   Date() >= at else { return }
             self.button?.layer.borderWidth = 0
+            self.button?.layer.cornerRadius = 0
             self.touchInteract()
+        }
+    }
+
+    func clampToastIfNeeded(key: String, value: Double) {
+        let limit = key == "hideW"
+            ? Double(stripW) : Double(stripH)
+        guard value < limit else { return }
+        showToast(L10n.isChinese
+            ? "隐藏区小于侧条，已按侧条大小生效"
+            : "Hidden area clamped to strip size")
+    }
+
+    private var toastWindow: UIWindow?
+    func showToast(_ text: String) {
+        guard let scene = window?.windowScene else {
+            return
+        }
+        toastWindow?.isHidden = true
+        let w = UIWindow(windowScene: scene)
+        w.windowLevel = .alert + 2
+        w.backgroundColor = .clear
+        w.isUserInteractionEnabled = false
+        let vc = UIViewController()
+        vc.view.backgroundColor = .clear
+        let label = UILabel()
+        label.text = text
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black
+            .withAlphaComponent(0.75)
+        label.textAlignment = .center
+        label.layer.cornerRadius = 16
+        label.layer.masksToBounds = true
+        label.sizeToFit()
+        label.frame = CGRect(
+            x: (scene.coordinateSpace.bounds.width
+                - label.frame.width - 28) / 2,
+            y: 70,
+            width: label.frame.width + 28,
+            height: 32)
+        vc.view.addSubview(label)
+        w.rootViewController = vc
+        w.isHidden = false
+        toastWindow = w
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 1.6) { [weak self] in
+            self?.toastWindow?.isHidden = true
+            self?.toastWindow = nil
         }
     }
 
@@ -605,6 +655,10 @@ final class FloatingOrb: NSObject {
                             || def.key == "hideH" {
                             FloatingOrb.shared
                                 .showHidePreview()
+                            FloatingOrb.shared
+                                .clampToastIfNeeded(
+                                    key: def.key,
+                                    value: snapped)
                         }
                     }, for: .valueChanged)
                 stack.addArrangedSubview(label)
