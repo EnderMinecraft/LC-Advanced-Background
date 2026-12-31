@@ -730,7 +730,8 @@ final class FloatingOrb: NSObject {
     }
 
     @objc private func tapped() {
-        if autoHidden {
+        if autoHidden,
+           GestureParams.hostValue("hideDelay") > 0 {
             touchInteract()
             return
         }
