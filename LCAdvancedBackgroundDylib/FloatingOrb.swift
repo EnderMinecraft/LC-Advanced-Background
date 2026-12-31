@@ -561,12 +561,12 @@ final class FloatingOrb: NSObject {
         entryLabel.font = .systemFont(ofSize: 14)
         entryRow.addArrangedSubview(entryLabel)
         let entrySwitch = UISwitch()
-        entrySwitch.isOn = EntryMode.current == .both
+        entrySwitch.isOn = EntryMode.current == .gesture
         entrySwitch.addAction(
             UIAction { [weak entrySwitch] _ in
                 guard let entrySwitch else { return }
                 EntryMode.current = entrySwitch.isOn
-                    ? .both : .strip
+                    ? .gesture : .strip
                 SwipeUpTest.refresh(force: true)
             }, for: .valueChanged)
         entryRow.addArrangedSubview(entrySwitch)
@@ -594,7 +594,7 @@ final class FloatingOrb: NSObject {
             L10n.isChinese ? "手势参数 ›" : "Gesture Params ›",
             for: .normal)
         paramButton.addAction(UIAction { [weak self] _ in
-            self?.showParamsPanel()
+            self?.showSettingsPanel()
         }, for: .touchUpInside)
         stack.addArrangedSubview(paramButton)
         let logLabel = UILabel()
@@ -627,7 +627,7 @@ final class FloatingOrb: NSObject {
         panel = panelWindow
     }
 
-    private func showParamsPanel() {
+    func showSettingsPanel() {
         guard let scene = window?.windowScene else { return }
         closePanel()
         let panelWindow = UIWindow(windowScene: scene)
@@ -772,7 +772,7 @@ final class FloatingOrb: NSObject {
                 : "Apply Suggestion", for: .normal)
         applyButton.addAction(UIAction { [weak self] _ in
             Calibration.applySuggestion()
-            self?.showParamsPanel()
+            self?.showSettingsPanel()
         }, for: .touchUpInside)
         applyButton.isHidden = true
         stack.addArrangedSubview(applyButton)
@@ -782,7 +782,7 @@ final class FloatingOrb: NSObject {
             for: .normal)
         resetButton.addAction(UIAction { [weak self] _ in
             GestureParams.resetDefaults()
-            self?.showParamsPanel()
+            self?.showSettingsPanel()
         }, for: .touchUpInside)
         stack.addArrangedSubview(resetButton)
         let fit = stack.systemLayoutSizeFitting(

@@ -20,6 +20,7 @@ enum L10n {
     static var minimize: String { isChinese ? "收起" : "Minimize" }
     static var clear: String { isChinese ? "清理" : "Clear" }
     static var back: String { isChinese ? "返回" : "Back" }
+    static var settings: String { isChinese ? "设置" : "Settings" }
     static var clearAllTitle: String {
         isChinese ? "清理全部应用？" : "Close all apps?"
     }
@@ -290,7 +291,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
              #selector(minimizeAllTapped)),
             ("trash", L10n.clear, .systemRed,
              #selector(clearAllTapped)),
-            ("arrow.uturn.backward", L10n.back, .systemGreen,
+            ("gearshape", L10n.settings, UIColor(white: 0.92, alpha: 1),
              #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {

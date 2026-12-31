@@ -537,7 +537,7 @@ enum SnapHook {
 /// strip-only mode no gesture deferral is declared, so going
 /// Home stays a single swipe.
 enum EntryMode: Int {
-    case strip, both
+    case strip, gesture
     static var current: EntryMode {
         get {
             EntryMode(rawValue: UserDefaults.standard
@@ -657,7 +657,7 @@ enum SwipeUpTest {
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
             CFNotificationName(
-                (notificationName + (EntryMode.current == .both
+                (notificationName + (EntryMode.current == .gesture
                     ? ".mode.on" : ".mode.off")) as CFString),
             nil, nil, true)
     }
