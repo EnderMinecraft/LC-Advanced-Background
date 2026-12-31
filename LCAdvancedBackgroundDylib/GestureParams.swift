@@ -185,6 +185,7 @@ enum Calibration {
             ratio: Double((state >> 24) & 0xff) / 10,
             fired: (state >> 32) & 1 == 1)
         samples.append(s)
+        AutoTune.observe(s)
         if samples.count > 20 { samples.removeFirst() }
     }
 
@@ -253,6 +254,55 @@ enum Calibration {
         // expand it monotonically.
         for (key, v) in suggestions() where key != "zone" {
             GestureParams.setHostValue(key, v)
+        }
+    }
+}
+
+
+/// Auto-tune: saturation counters over calibration
+/// outcomes, with a simple predictor — adjust one step
+/// when a counter saturates, decay counters otherwise.
+enum AutoTune {
+    static var enabled: Bool {
+        get {
+            UserDefaults.standard.object(
+                forKey: "LCAB.autoTune") as? Bool ?? false
+        }
+        set {
+            UserDefaults.standard.set(
+                newValue, forKey: "LCAB.autoTune")
+        }
+    }
+
+    private static var missCounter = 0
+    private static var falseCounter = 0
+    private static let saturation = 5
+
+    static func observe(_ s: Calibration.Sample) {
+        guard enabled else { return }
+        if s.fired {
+            missCounter = max(0, missCounter - 1)
+            falseCounter = max(0, falseCounter - 1)
+        } else if s.travel > 15 {
+            // Upward swipe that missed: predict trigger
+            // distance is too high.
+            missCounter += 1
+            if missCounter >= saturation {
+                missCounter = 0
+                let cur = GestureParams.hostValue("dist")
+                GestureParams.setHostValue(
+                    "dist", max(10, cur - 2))
+            }
+        } else {
+            // Short touch in zone: predict false-touch
+            // suppression too weak.
+            falseCounter += 1
+            if falseCounter >= saturation {
+                falseCounter = 0
+                let cur = GestureParams.hostValue("hold")
+                GestureParams.setHostValue(
+                    "hold", min(0.3, cur + 0.02))
+            }
         }
     }
 }

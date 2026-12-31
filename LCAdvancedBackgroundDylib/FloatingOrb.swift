@@ -540,6 +540,23 @@ final class FloatingOrb: NSObject {
                 stack.addArrangedSubview(slider)
             }
         }
+        let tuneRow = UIStackView()
+        tuneRow.axis = .horizontal
+        tuneRow.alignment = .center
+        let tuneLabel = UILabel()
+        tuneLabel.text = L10n.isChinese
+            ? "自动调节（实验）" : "Auto-tune (Experimental)"
+        tuneLabel.font = .systemFont(ofSize: 14)
+        tuneRow.addArrangedSubview(tuneLabel)
+        let tuneSwitch = UISwitch()
+        tuneSwitch.isOn = AutoTune.enabled
+        tuneSwitch.addAction(
+            UIAction { [weak tuneSwitch] _ in
+                guard let tuneSwitch else { return }
+                AutoTune.enabled = tuneSwitch.isOn
+            }, for: .valueChanged)
+        tuneRow.addArrangedSubview(tuneSwitch)
+        stack.addArrangedSubview(tuneRow)
         let calibLabel = UILabel()
         calibLabel.numberOfLines = 0
         calibLabel.font = .systemFont(ofSize: 13)
