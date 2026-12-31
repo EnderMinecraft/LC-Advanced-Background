@@ -629,12 +629,7 @@ final class FloatingOrb: NSObject {
                 let label = UILabel()
                 label.font = .systemFont(ofSize: 13)
                 let slider = UISlider()
-                slider.minimumValue = Float(
-                    def.key == "hideW"
-                        ? max(def.lo, Double(stripW))
-                        : def.key == "hideH"
-                            ? max(def.lo, Double(stripH))
-                            : def.lo)
+                slider.minimumValue = Float(def.lo)
                 slider.maximumValue = Float(def.hi)
                 slider.value = Float(
                     GestureParams.hostValue(def.key))
