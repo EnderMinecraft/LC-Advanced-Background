@@ -287,6 +287,7 @@ final class FloatingOrb: NSObject {
         previewHideAt = Date().addingTimeInterval(1.2)
         lastFrame = .null
         refresh()
+        window?.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 3)
         button?.layer.cornerRadius = 12
         button?.layer.borderWidth = 1.5
         button?.layer.borderColor =
@@ -296,6 +297,7 @@ final class FloatingOrb: NSObject {
             guard let self,
                   let at = self.previewHideAt,
                   Date() >= at else { return }
+            self.window?.windowLevel = .alert
             self.button?.layer.borderWidth = 0
             self.button?.layer.cornerRadius = 0
             self.touchInteract()
@@ -413,7 +415,7 @@ final class FloatingOrb: NSObject {
         guard gesture.state == .began, panel == nil,
               let scene = window?.windowScene else { return }
         let panelWindow = UIWindow(windowScene: scene)
-        panelWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 2)
+        panelWindow.windowLevel = .alert - 1
         let vc = UIViewController()
         let bg = UIButton(
             frame: vc.view.bounds,
@@ -560,50 +562,6 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
-        let entryRow = UIStackView()
-        entryRow.axis = .horizontal
-        entryRow.alignment = .center
-        let entryLabel = UILabel()
-        entryLabel.text = L10n.entryBoth
-        entryLabel.font = .systemFont(ofSize: 14)
-        entryRow.addArrangedSubview(entryLabel)
-        let entrySwitch = UISwitch()
-        entrySwitch.isOn = EntryMode.current == .gesture
-        entrySwitch.addAction(
-            UIAction { [weak entrySwitch] _ in
-                guard let entrySwitch else { return }
-                EntryMode.current = entrySwitch.isOn
-                    ? .gesture : .strip
-                SwipeUpTest.refresh(force: true)
-            }, for: .valueChanged)
-        entryRow.addArrangedSubview(entrySwitch)
-        stack.addArrangedSubview(entryRow)
-        let hideRow = UIStackView()
-        hideRow.axis = .horizontal
-        hideRow.alignment = .center
-        let hideLabel = UILabel()
-        hideLabel.text = L10n.autoHide
-        hideLabel.font = .systemFont(ofSize: 14)
-        hideRow.addArrangedSubview(hideLabel)
-        let hideSwitch = UISwitch()
-        hideSwitch.isOn = autoHideOn
-        hideSwitch.addAction(
-            UIAction { [weak self, weak hideSwitch] _ in
-                guard let self, let hideSwitch else { return }
-                defaults.set(hideSwitch.isOn,
-                             forKey: StripKey.autoHide)
-                touchInteract()
-            }, for: .valueChanged)
-        hideRow.addArrangedSubview(hideSwitch)
-        stack.addArrangedSubview(hideRow)
-        let paramButton = UIButton(type: .system)
-        paramButton.setTitle(
-            L10n.isChinese ? "手势参数 ›" : "Gesture Params ›",
-            for: .normal)
-        paramButton.addAction(UIAction { [weak self] _ in
-            self?.showSettingsPanel()
-        }, for: .touchUpInside)
-        stack.addArrangedSubview(paramButton)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
@@ -612,6 +570,7 @@ final class FloatingOrb: NSObject {
         logLabel.text = "v0.9.11"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
+
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         let fit = stack.systemLayoutSizeFitting(
@@ -619,16 +578,57 @@ final class FloatingOrb: NSObject {
                    height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel)
-        card.frame = CGRect(x: (size.width - 280) / 2,
-                            y: (size.height - fit.height - 28) / 2,
-                            width: 280, height: fit.height + 28)
-        card.autoresizingMask = UIView.AutoresizingMask([.flexibleTopMargin,
-                                 .flexibleBottomMargin,
-                                 .flexibleLeftMargin,
-                                 .flexibleRightMargin])
+        let bottomH: CGFloat = 88
+        card.frame = CGRect(
+            x: (size.width - 280) / 2,
+            y: (size.height - fit.height - 28 - bottomH - 10) / 2,
+            width: 280, height: fit.height + 28)
+        card.autoresizingMask = UIView.AutoresizingMask([
+            .flexibleTopMargin, .flexibleBottomMargin,
+            .flexibleLeftMargin, .flexibleRightMargin,
+        ])
         stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
+
+        let bottomBar = Self.makeGlass(radius: 20)
+        bottomBar.frame = CGRect(
+            x: (size.width - 280) / 2,
+            y: card.frame.maxY + 10,
+            width: 280, height: bottomH)
+        bottomBar.autoresizingMask = UIView.AutoresizingMask([
+            .flexibleTopMargin, .flexibleBottomMargin,
+            .flexibleLeftMargin, .flexibleRightMargin,
+        ])
+        let entrySeg = UISegmentedControl(
+            items: [L10n.entryStrip, L10n.entryGesture])
+        entrySeg.selectedSegmentIndex = EntryMode.current.rawValue
+        entrySeg.frame = CGRect(x: 10, y: 8, width: 260, height: 32)
+        entrySeg.addAction(UIAction { [weak self, weak entrySeg] _ in
+            guard let self, let entrySeg else { return }
+            EntryMode.current = EntryMode(
+                rawValue: entrySeg.selectedSegmentIndex) ?? .strip
+            SwipeUpTest.refresh(force: true)
+            if EntryMode.current == .gesture {
+                self.closePanel()
+            }
+            self.refresh()
+        }, for: .valueChanged)
+        bottomBar.contentView.addSubview(entrySeg)
+
+        let styleSeg = UISegmentedControl(
+            items: [L10n.cardStandard, L10n.cardStack])
+        styleSeg.selectedSegmentIndex = CardStyle.current.rawValue
+        styleSeg.frame = CGRect(x: 10, y: 48, width: 260, height: 32)
+        styleSeg.addAction(UIAction { [weak styleSeg] _ in
+            guard let styleSeg else { return }
+            CardStyle.current = CardStyle(
+                rawValue: styleSeg.selectedSegmentIndex) ?? .standard
+            CardSwitcher.shared.applyCardStyle()
+        }, for: .valueChanged)
+        bottomBar.contentView.addSubview(styleSeg)
+        vc.view.addSubview(bottomBar)
+
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
         panel = panelWindow
@@ -706,7 +706,16 @@ final class FloatingOrb: NSObject {
         }, for: .valueChanged)
         stack.addArrangedSubview(entrySeg)
 
-        // （Step 3 在此处插入卡片模式分段控件 styleSeg）
+        let styleSeg = UISegmentedControl(
+            items: [L10n.cardStandard, L10n.cardStack])
+        styleSeg.selectedSegmentIndex = CardStyle.current.rawValue
+        styleSeg.addAction(UIAction { [weak styleSeg] _ in
+            guard let styleSeg else { return }
+            CardStyle.current = CardStyle(
+                rawValue: styleSeg.selectedSegmentIndex) ?? .standard
+            CardSwitcher.shared.applyCardStyle()
+        }, for: .valueChanged)
+        stack.addArrangedSubview(styleSeg)
 
         if EntryMode.current == .strip {
             // 纯细条：自动隐藏展开式设置（不显示自动调节）

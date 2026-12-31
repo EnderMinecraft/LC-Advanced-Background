@@ -171,6 +171,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // zero and every card got the side scale, so cards
         // looked equal-sized until the first swipe.
         viewController.view.layoutIfNeeded()
+        if CardStyle.current == .iosStack, let first = cards.first {
+            let stride = first.bounds.width * 0.80
+            let frontIdx = entries.lastIndex(where: {
+                $0.view.map { !$0.isHidden && Self.isMaximized($0) } ?? false
+            }) ?? max(cards.count - 1, 0)
+            scrollView?.contentOffset = CGPoint(
+                x: CGFloat(frontIdx) * stride, y: 0)
+        }
         updateScrollEffects()
         viewController.view.alpha = 0
         UIView.animate(withDuration: 0.25) {
@@ -180,19 +188,25 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // into its card; other cards stagger in.
         if !UIAccessibility.isReduceMotionEnabled {
             viewController.view.layoutIfNeeded()
+            let count = cards.count
             for (i, card) in cards.enumerated() {
-                // Keep the scroll-effect scale; only add a
-                // rise offset on top of it.
+                // Keep the scroll-effect scale & alpha; only add a
+                // rise offset on top of visible cards.
                 let base = card.transform
+                let targetAlpha = card.alpha
+                guard targetAlpha > 0.01 else { continue }
+                let order = CardStyle.current == .iosStack
+                    ? (count - 1 - i) : i
                 card.alpha = 0
-                card.transform = base.translatedBy(x: 0, y: 24)
+                card.transform = base.concatenating(
+                    CGAffineTransform(translationX: 0, y: 24))
                 UIView.animate(
                     withDuration: 0.35,
-                    delay: Double(i) * 0.04,
+                    delay: Double(min(order, 4)) * 0.04,
                     usingSpringWithDamping: 0.85,
                     initialSpringVelocity: 0,
                     options: .allowUserInteraction) {
-                    card.alpha = 1
+                    card.alpha = targetAlpha
                     card.transform = base
                 }
             }
@@ -392,11 +406,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let scrollView else { return }
         let size = cardSize
+        let isStack = CardStyle.current == .iosStack
         // Stacked like the iOS switcher: cards overlap, the
         // centered one sits exactly in the middle on top.
         let stride = size.width * 0.80
         let sideInset = (bounds.width - size.width) / 2
-        let scrollY = (bounds.height - size.height) / 2 - 24
+        let scrollY = (bounds.height - size.height) / 2
+            + (isStack ? 12 : -24)
         scrollView.frame = CGRect(
             x: 0, y: scrollY, width: bounds.width, height: size.height)
         for (index, card) in cards.enumerated() {
@@ -435,8 +451,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         for index in 0..<3 {
             let x = (bounds.width - totalWidth) / 2
                 + CGFloat(index) * (buttonWidth + gap)
-            root.viewWithTag(200 + index)?.frame = CGRect(
+            let btn = root.viewWithTag(200 + index)
+            btn?.frame = CGRect(
                 x: x, y: barY, width: buttonWidth, height: buttonHeight)
+            btn?.isHidden = isStack
         }
     }
 
@@ -452,14 +470,43 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             + scrollView.bounds.width / 2
         var nearestIndex = 0
         var nearestDistance = CGFloat.greatestFiniteMagnitude
+        let isStack = CardStyle.current == .iosStack
         for (index, card) in cards.enumerated() {
+            let stride = max(card.bounds.width * 0.80, 1)
             let distance = abs(card.center.x - centerX)
-            let progress = min(distance / (card.bounds.width * 0.80), 1)
-            let scale = 1 - progress * 0.04
-            card.transform = CGAffineTransform(
-                scaleX: scale, y: scale)
-            card.alpha = 1
-            card.layer.zPosition = 100 - progress * 10
+            if isStack {
+                let u = (card.center.x - centerX) / stride
+                if u <= 0 {
+                    // 左侧历史堆叠：指数收敛回拉露边 + 缩小渐隐
+                    let depth = -u
+                    let scale = max(0.78, 1 - depth * 0.06)
+                    let fanLeft = -stride * 0.48
+                        * (1 - pow(0.56, depth))
+                    let tx = depth * stride + fanLeft + 12
+                    card.transform = CGAffineTransform(
+                        translationX: tx, y: 0)
+                        .scaledBy(x: scale, y: scale)
+                    card.alpha = depth < 3.4
+                        ? max(0, 1 - max(0, depth - 2.4)) : 0
+                    card.layer.zPosition = 100 - depth
+                } else {
+                    // 右侧滑出：拉开间距向右移出，不遮挡当前主卡
+                    let tx = u * stride * 0.35 + 12
+                    let scale = min(1.03, 1 + u * 0.02)
+                    card.transform = CGAffineTransform(
+                        translationX: tx, y: 0)
+                        .scaledBy(x: scale, y: scale)
+                    card.alpha = max(0, 1 - max(0, u - 0.88) * 2.5)
+                    card.layer.zPosition = 100 + u
+                }
+            } else {
+                let progress = min(distance / stride, 1)
+                let scale = 1 - progress * 0.04
+                card.transform = CGAffineTransform(
+                    scaleX: scale, y: scale)
+                card.alpha = 1
+                card.layer.zPosition = 100 - progress * 10
+            }
             if distance < nearestDistance {
                 nearestDistance = distance
                 nearestIndex = index
@@ -499,6 +546,21 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     // MARK: - Actions
 
+    func applyCardStyle() {
+        guard isOpen, let scrollView else { return }
+        rebuildCards()
+        if let bounds = rootViewController?.view.bounds {
+            layout(bounds: bounds)
+        }
+        if let first = cards.first {
+            let stride = first.bounds.width * 0.80
+            let targetX = CardStyle.current == .iosStack
+                ? CGFloat(max(cards.count - 1, 0)) * stride : 0
+            scrollView.setContentOffset(
+                CGPoint(x: targetX, y: 0), animated: false)
+        }
+        updateScrollEffects()
+    }
     @objc private func settingsTapped() {
         FloatingOrb.shared.showSettingsPanel()
     }
@@ -1468,25 +1530,23 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         onHold?()
     }
 
-    /// Scale the scroll effects gave this card, captured when a
-    /// vertical drag starts so dragging up does not snap the
-    /// card back to full size.
-    private var panBaseScale: CGFloat = 1
+    private var panBaseTransform: CGAffineTransform = .identity
+    private var panBaseAlpha: CGFloat = 1
 
     @objc private func cardPanned(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: superview)
         switch gesture.state {
         case .began:
-            panBaseScale = transform.a
+            panBaseTransform = transform
+            panBaseAlpha = alpha
         case .changed:
             // Pull-down gets rubber-band resistance instead
             // of a hard 40pt stop.
             let dy = translation.y < 0 ? translation.y
                 : 40 * (1 - 1 / (translation.y / 80 + 1))
-            transform = CGAffineTransform(
-                a: panBaseScale, b: 0, c: 0, d: panBaseScale,
-                tx: 0, ty: dy)
-            alpha = max(0.35, 1 + dy / 320)
+            transform = panBaseTransform.concatenating(
+                CGAffineTransform(translationX: 0, y: dy))
+            alpha = max(0.35, panBaseAlpha * (1 + dy / 320))
         case .ended, .cancelled:
             let velocity = gesture.velocity(in: superview).y
             if gesture.state == .ended, translation.y > 90 {
@@ -1506,7 +1566,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             } else {
                 // Spring back carrying the release velocity
                 // (signed, normalized by remaining distance).
-                let distance = -transform.ty
+                let distance = -(transform.ty - panBaseTransform.ty)
                 let initial = abs(distance) > 1
                     ? max(-10, min(velocity / distance, 10)) : 0
                 UIView.animate(
@@ -1514,10 +1574,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                     usingSpringWithDamping: 0.85,
                     initialSpringVelocity: initial,
                     options: .allowUserInteraction) {
-                    self.transform = CGAffineTransform(
-                        scaleX: self.panBaseScale,
-                        y: self.panBaseScale)
-                    self.alpha = 1
+                    self.transform = self.panBaseTransform
+                    self.alpha = self.panBaseAlpha
                 } completion: { _ in
                     self.onPanEnded?()
                 }
