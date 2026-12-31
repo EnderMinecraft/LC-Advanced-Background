@@ -27,3 +27,25 @@ const char *LCEdgeDockSelfPath(void) {
     }
     return NULL;
 }
+
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+
+extern UIViewController *LCABMakeSettingsViewController(void);
+
+typedef UIViewController * (^LCABSettingsBuilder)(void);
+
+void LCABRegisterSettingsPage(void) {
+    Class helper = objc_getClass("LCUITweakHelper");
+    SEL sel = sel_registerName("registerSettingsPage:");
+    if (!helper || ![helper respondsToSelector:sel]) {
+        return;
+    }
+    LCABSettingsBuilder builder = ^UIViewController *(void) {
+        return LCABMakeSettingsViewController();
+    };
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [helper performSelector:sel withObject:builder];
+#pragma clang diagnostic pop
+}

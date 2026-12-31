@@ -7,6 +7,8 @@ enum StripKey {
     static let alpha = "LCAB.stripAlpha"
     static let radius = "LCAB.stripRadius"
     static let tintButtons = "LCAB.tintButtons"
+    static let bottomGestureMode = "LCAB.bottomGestureMode"
+    static let autoHideHome = "LCAB.autoHideHome"
 }
 
 // MARK: - Edge strip entry (our own control, not the dock's)
@@ -111,6 +113,7 @@ final class FloatingOrb: NSObject {
                 .compactMap({ $0 as? UIWindowScene }).first
         else {
             window?.isHidden = true
+            BottomGestureController.shared.update(manager: manager)
             return
         }
         if window == nil {
@@ -126,6 +129,7 @@ final class FloatingOrb: NSObject {
         // Covers opening a full-screen app from the LC home
         // page, links, etc. (at most ~0.3s covered).
         CardSwitcher.raiseFloatingWindows()
+        BottomGestureController.shared.update(manager: manager)
     }
 
     private func buildWindow(scene: UIWindowScene) {

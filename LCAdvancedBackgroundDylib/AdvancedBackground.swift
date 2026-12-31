@@ -79,6 +79,9 @@ private func mirrorToGlobalTweaks(selfPath: String) {
     _ = results
 }
 
+@_silgen_name("LCABRegisterSettingsPage")
+private func registerAddOnSettingsPage()
+
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
@@ -204,6 +207,7 @@ final class EdgeDockAutoCollapse: NSObject {
         CloseHook.install()
         BarHook.install()
         SnapHook.install()
+        registerAddOnSettingsPage()
         FloatingOrb.shared.start(manager: manager)
     }
 

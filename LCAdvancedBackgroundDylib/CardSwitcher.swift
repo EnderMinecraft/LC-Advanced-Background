@@ -51,6 +51,32 @@ enum L10n {
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
+    static var gestureSection: String {
+        isChinese ? "底部手势（实验性）" : "Bottom Gesture (Experimental)"
+    }
+    static var gestureFooter: String {
+        isChinese
+            ? "开启后全屏多任务应用需要上滑两次才能返回桌面（类似全屏游戏）。选择「双击返回 + 上滑切换」时，首次上滑会打开卡片切换器。"
+            : "Requires two upward swipes to go Home in full-screen multitask apps (like full-screen games). In Double-Flick + Switcher mode, the first swipe up opens the card switcher."
+    }
+    static var homeBarGesture: String {
+        isChinese ? "底部手势模式" : "Home Bar Gesture"
+    }
+    static var gestureOff: String {
+        isChinese ? "关闭（默认）" : "Off (Default)"
+    }
+    static var gestureDeferOnly: String {
+        isChinese ? "仅双滑返回桌面" : "Double-Flick Only"
+    }
+    static var gestureDeferAndSwitcher: String {
+        isChinese ? "双滑返回 + 上滑切换" : "Double-Flick + Swipe-Up Switcher"
+    }
+    static var autoHideHomeBar: String {
+        isChinese ? "自动隐藏底部指示条" : "Auto-Hide Home Indicator"
+    }
+    static var stripSection: String {
+        isChinese ? "边缘细条" : "Edge Strip"
+    }
 }
 
 
