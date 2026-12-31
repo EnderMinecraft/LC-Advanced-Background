@@ -838,4 +838,109 @@ final class FloatingOrb: NSObject {
         panelWindow.isHidden = false
         panel = panelWindow
     }
+
+    @objc private func tapped() {
+        if autoHidden,
+           GestureParams.hostValue("hideDelay") > 0 {
+            touchInteract()
+            return
+        }
+        touchInteract()
+        // While the settings panel is open, tapping the strip
+        // closes it instead of opening the switcher.
+        if panel != nil {
+            closePanel()
+            return
+        }
+        guard let manager else { return }
+        // Press feedback: quick squash, then open.
+        if let window {
+            UIView.animate(withDuration: 0.08, animations: {
+                window.transform = CGAffineTransform(
+                    scaleX: 0.92, y: 0.92)
+            }, completion: { _ in
+                window.transform = .identity
+                window.isHidden = true
+                CardSwitcher.shared.show(manager: manager)
+            })
+        } else {
+            CardSwitcher.shared.show(manager: manager)
+        }
+    }
+
+    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
+        guard panel == nil, let window else { return }
+        let translation = gesture.translation(in: nil)
+        switch gesture.state {
+        case .began:
+            touchInteract()
+            isDragging = true
+            lastFrame = .null
+        case .changed:
+            isDragging = true
+            window.center = CGPoint(
+                x: window.center.x + translation.x,
+                y: window.center.y + translation.y)
+            gesture.setTranslation(.zero, in: nil)
+        case .ended, .cancelled:
+            isDragging = false
+            let screen = window.windowScene?.coordinateSpace.bounds
+                ?? window.bounds
+            let onRight = window.center.x > screen.width / 2
+            let land = screen.width > screen.height
+            defaults.set(onRight,
+                forKey: sideKey + (land ? ".land" : ".port"))
+            defaults.set(Double(window.center.y / screen.height),
+                forKey: yKey + (land ? ".land" : ".port"))
+            guard let scene = window.windowScene else { return }
+            UIView.animate(withDuration: 0.3, delay: 0,
+                           usingSpringWithDamping: 0.8,
+                           initialSpringVelocity: 0) {
+                self.positionWindow(in: scene)
+            }
+        default:
+            break
+        }
+    }
+
+    static func makeGlass(radius: CGFloat) -> UIVisualEffectView {
+        let v: UIVisualEffectView
+        if #available(iOS 26.0, *) {
+            v = UIVisualEffectView(
+                effect: UIGlassEffect(style: .regular))
+            v.cornerConfiguration = .corners(
+                radius: .fixed(Double(radius)))
+        } else {
+            v = UIVisualEffectView(effect: UIBlurEffect(
+                style: .systemThinMaterial))
+            v.layer.cornerRadius = radius
+            v.clipsToBounds = true
+        }
+        return v
+    }
+
+    static func dockView(of manager: NSObject) -> UIView? {
+        for child in Mirror(reflecting: manager).children
+        where child.label == "hostingController" {
+            if let controller = child.value as? UIViewController {
+                return controller.view
+            }
+        }
+        return nil
+    }
+}
+
+
+final class StripViewController: UIViewController {
+    override func viewWillTransition(
+        to size: CGSize,
+        with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        super.viewWillTransition(to: size, with: coordinator)
+        FloatingOrb.shared.beginRotation(
+            duration: coordinator.transitionDuration)
+        coordinator.animate(alongsideTransition: nil) { _ in
+            FloatingOrb.shared.rotationFinished()
+        }
+    }
 }
